@@ -1,0 +1,1805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0A0A0A">
+<title>Owed — Debt Tracker</title>
+<style>
+/* ============================================================
+   DESIGN TOKENS
+   Palette: black/white foundation · RED = debt · GREEN = free
+   ============================================================ */
+:root{
+  /* Symbolism colours */
+  --red:#FF3B30;            /* debt — vivid iOS-style red */
+  --red-dim:#FF3B3018;      /* very faint red tint for backgrounds */
+  --red-soft:#2E1210;       /* dark red-tinted surface */
+  --green:#30D158;          /* debt-free — vivid iOS-style green */
+  --green-dim:#30D15818;
+  --green-soft:#0D2416;     /* dark green-tinted surface */
+
+  /* Neutral black/white app chrome */
+  --bg:#0A0A0A;             /* near-black app background */
+  --card:#161616;           /* slightly lifted card surface */
+  --card-hi:#222222;        /* elevated surfaces */
+  --text:#FFFFFF;           /* primary text — pure white */
+  --text-2:#E5E5E5;         /* secondary text */
+  --muted:#6E6E6E;          /* placeholder / labels */
+  --line:#2A2A2A;           /* dividers / borders */
+
+  /* Accent — white-only for interactive chrome */
+  --brand:#FFFFFF;
+  --brand-soft:#FFFFFF14;
+  --brand-light:#FFFFFF;
+
+  --shadow:0 8px 32px rgba(0,0,0,.55);
+  --shadow-sm:0 4px 16px rgba(0,0,0,.35);
+  --r-lg:22px;
+  --r-md:16px;
+  --r-sm:12px;
+  --ease:cubic-bezier(.22,.61,.36,1);
+}
+
+/* ============================================================
+   RESET / BASE
+   ============================================================ */
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  display:flex;
+  justify-content:center;
+}
+
+/* Phone-style centered column that also looks good on desktop */
+.app{
+  width:100%;
+  max-width:480px;
+  min-height:100vh;
+  min-height:100dvh;
+  background:var(--bg);
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  box-shadow:0 0 80px rgba(0,0,0,.8);
+}
+
+/* ============================================================
+   HEADER
+   ============================================================ */
+.header{
+  background:#111111;
+  color:#fff;
+  padding:18px 20px 16px;
+  position:sticky;
+  top:0;
+  z-index:30;
+  border-bottom-left-radius:22px;
+  border-bottom-right-radius:22px;
+  border-bottom:1px solid var(--line);
+  box-shadow:0 4px 20px rgba(0,0,0,.60);
+}
+.header .brand{display:flex;align-items:center;gap:10px;}
+.header .logo{
+  width:34px;height:34px;border-radius:10px;
+  background:#FFFFFF;color:#000000;
+  display:grid;place-items:center;font-size:18px;font-weight:900;
+  box-shadow:0 2px 8px rgba(0,0,0,.40);
+}
+.header h1{font-size:19px;font-weight:800;letter-spacing:.2px;}
+.header .sub{font-size:12px;opacity:.55;font-weight:500;}
+
+/* ============================================================
+   MAIN / VIEWS
+   ============================================================ */
+.main{
+  flex:1;
+  overflow-y:auto;
+  padding:18px 16px 100px;
+  -webkit-overflow-scrolling:touch;
+}
+.view{display:none;animation:viewIn .35s var(--ease);}
+.view.active{display:block;}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+
+.section-title{
+  font-size:13px;font-weight:700;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.6px;
+  margin:6px 4px 12px;
+}
+
+/* ============================================================
+   BALANCE HERO CARD
+   RED when someone owes · GREEN when all clear
+   ============================================================ */
+.balance-card{
+  background:linear-gradient(145deg,#2A0C0A 0%,#1A0806 60%,#0A0A0A 100%);
+  border:1.5px solid #FF3B3030;
+  border-radius:var(--r-lg);
+  padding:24px 22px;
+  color:#fff;
+  position:relative;
+  overflow:hidden;
+  box-shadow:0 12px 40px rgba(255,59,48,.18);
+  margin-bottom:18px;
+}
+/* ambient red glow top-right */
+.balance-card::after{
+  content:"";position:absolute;top:-50px;right:-40px;
+  width:200px;height:200px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,59,48,.22),transparent 70%);
+  pointer-events:none;
+}
+.balance-card.zero{
+  background:linear-gradient(145deg,#092118 0%,#061410 60%,#0A0A0A 100%);
+  border-color:#30D15830;
+  box-shadow:0 12px 40px rgba(48,209,88,.15);
+}
+.balance-card.zero::after{
+  background:radial-gradient(circle,rgba(48,209,88,.2),transparent 70%);
+}
+.balance-label{font-size:13px;opacity:.7;font-weight:600;letter-spacing:.4px;text-transform:uppercase;}
+.balance-amount{
+  font-size:44px;font-weight:800;letter-spacing:-.5px;margin-top:8px;
+  font-variant-numeric:tabular-nums;
+}
+.balance-card:not(.zero) .balance-amount{color:var(--red);}
+.balance-card.zero .balance-amount{color:var(--green);}
+.balance-meta{
+  margin-top:14px;display:inline-flex;align-items:center;gap:7px;
+  background:rgba(255,255,255,.07);padding:7px 14px;border-radius:999px;
+  font-size:12.5px;font-weight:600;color:var(--text-2);border:1px solid rgba(255,255,255,.10);
+}
+.balance-meta .dot{width:8px;height:8px;border-radius:50%;}
+.balance-card:not(.zero) .balance-meta .dot{background:var(--red);}
+.balance-card.zero .balance-meta .dot{background:var(--green);}
+
+/* ============================================================
+   LEADERBOARD
+   ============================================================ */
+.leaderboard{display:flex;flex-direction:column;gap:10px;}
+.lb-item{
+  background:var(--card);border-radius:var(--r-md);
+  padding:14px 16px;display:flex;align-items:center;gap:14px;
+  box-shadow:var(--shadow-sm);border:1px solid var(--line);
+  animation:cardIn .4s var(--ease) backwards;
+}
+.lb-item:nth-child(1){animation-delay:.04s;}
+.lb-item:nth-child(2){animation-delay:.10s;}
+.lb-item:nth-child(3){animation-delay:.16s;}
+.lb-item.top1{border:1.5px solid var(--red);background:linear-gradient(180deg,var(--red-soft),var(--card));}
+.lb-rank{font-size:22px;width:34px;text-align:center;flex-shrink:0;}
+.lb-info{flex:1;min-width:0;}
+.lb-name{font-weight:700;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.lb-tag{font-size:12px;color:var(--muted);font-weight:500;}
+.lb-amount{font-weight:800;font-size:16px;color:var(--red);font-variant-numeric:tabular-nums;flex-shrink:0;}
+@keyframes cardIn{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:none;}}
+
+/* ============================================================
+   TOOLBAR (search + sort) on People view
+   ============================================================ */
+.toolbar{display:flex;flex-direction:column;gap:10px;margin-bottom:16px;}
+.search{
+  display:flex;align-items:center;gap:10px;background:var(--card);
+  border-radius:var(--r-md);padding:0 14px;box-shadow:var(--shadow-sm);
+  border:1.5px solid var(--line);transition:border-color .2s;
+}
+.search:focus-within{border-color:#555555;}
+.search span{font-size:16px;color:var(--muted);}
+.search input{flex:1;border:none;outline:none;background:none;padding:13px 0;font-size:15px;color:var(--text);}
+.row{display:flex;gap:10px;}
+.select-wrap{flex:1;position:relative;}
+select{
+  width:100%;appearance:none;-webkit-appearance:none;
+  background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-md);
+  padding:13px 38px 13px 14px;font-size:14px;font-weight:600;color:var(--text);
+  box-shadow:var(--shadow-sm);cursor:pointer;
+}
+.select-wrap::after{
+  content:"▾";position:absolute;right:14px;top:50%;transform:translateY(-50%);
+  pointer-events:none;color:var(--muted);font-size:12px;
+}
+
+/* ============================================================
+   PERSON CARD
+   ============================================================ */
+.person-list{display:flex;flex-direction:column;gap:13px;}
+.person{
+  background:var(--card);border-radius:var(--r-lg);padding:16px;
+  box-shadow:var(--shadow-sm);border:1px solid var(--line);
+  animation:cardIn .35s var(--ease) backwards;
+}
+.person-head{display:flex;align-items:center;gap:13px;}
+.avatar{
+  width:46px;height:46px;border-radius:14px;flex-shrink:0;
+  display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff;
+}
+.person-meta{flex:1;min-width:0;}
+.person-name{font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.person-amt{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums;margin-top:1px;}
+.person-amt.owes{color:var(--red);}
+.person-amt.free{color:var(--green);}
+.badge{
+  font-size:11px;font-weight:700;padding:5px 11px;border-radius:999px;
+  display:inline-flex;align-items:center;gap:5px;flex-shrink:0;
+}
+.badge.owes{background:var(--red-soft);color:var(--red);border:1px solid #FF3B3025;}
+.badge.free{background:var(--green-soft);color:var(--green);border:1px solid #30D15825;}
+.person-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;}
+.person-actions .btn{font-size:13px;padding:10px 8px;}
+.person-actions .btn.wide{grid-column:1 / -1;}
+
+/* remove (trash) pill on the corner */
+.person-del{
+  background:none;border:none;color:var(--muted);font-size:16px;
+  padding:6px;cursor:pointer;border-radius:8px;transition:.15s;flex-shrink:0;
+}
+.person-del:hover{background:var(--red-soft);color:var(--red);}
+
+/* ============================================================
+   BUTTONS
+   ============================================================ */
+.btn{
+  border:none;border-radius:var(--r-sm);font-weight:700;cursor:pointer;
+  font-family:inherit;display:inline-flex;align-items:center;justify-content:center;
+  gap:6px;padding:13px 18px;font-size:15px;transition:transform .12s var(--ease),filter .15s,box-shadow .15s;
+}
+.btn:active{transform:scale(.96);}
+/* White = primary neutral action */
+.btn-primary{background:#FFFFFF;color:#000000;box-shadow:0 4px 16px rgba(255,255,255,.15);}
+.btn-primary:hover{filter:brightness(.92);}
+/* Red = add debt */
+.btn-red{background:var(--red);color:#fff;box-shadow:0 4px 14px rgba(255,59,48,.35);}
+.btn-red:hover{filter:brightness(1.08);}
+/* Green = payment / clear */
+.btn-green{background:var(--green);color:#000;box-shadow:0 4px 14px rgba(48,209,88,.30);}
+.btn-green:hover{filter:brightness(.94);}
+/* Ghost = secondary actions */
+.btn-soft{background:var(--card-hi);color:var(--text);border:1px solid var(--line);}
+.btn-soft:hover{background:#2E2E2E;}
+.btn-danger{background:var(--red);color:#fff;}
+.btn-ghost{background:transparent;color:var(--muted);border:1px solid var(--line);}
+.btn-yellow{background:#FFFFFF18;color:var(--text);border:1px solid var(--line);}
+.btn-block{width:100%;}
+
+.fab-add{margin-bottom:16px;}
+
+/* ============================================================
+   EMPTY STATES
+   ============================================================ */
+.empty{
+  text-align:center;padding:42px 24px;color:var(--muted);
+  background:var(--card);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);
+}
+.empty .emoji{font-size:46px;display:block;margin-bottom:10px;}
+.empty h3{color:var(--text);font-size:17px;margin-bottom:5px;}
+.empty p{font-size:13.5px;}
+
+/* ============================================================
+   HISTORY log cards
+   ============================================================ */
+.hist-controls{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;}
+.log{
+  background:var(--card);border-radius:var(--r-md);padding:13px 14px;
+  display:flex;gap:12px;box-shadow:var(--shadow-sm);border:1px solid var(--line);
+  margin-bottom:10px;animation:cardIn .3s var(--ease) backwards;
+}
+.log-icon{
+  width:40px;height:40px;border-radius:12px;flex-shrink:0;
+  display:grid;place-items:center;font-size:18px;
+}
+.log-icon.debt{background:var(--red-soft);border:1px solid #FF3B3020;}
+.log-icon.payment{background:var(--green-soft);border:1px solid #30D15820;}
+.log-icon.returned{background:#1A1A1A;border:1px solid var(--line);}
+.log-body{flex:1;min-width:0;}
+.log-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;}
+.log-type{font-weight:700;font-size:14px;}
+.log-amt{font-weight:800;font-size:15px;font-variant-numeric:tabular-nums;flex-shrink:0;}
+.log-amt.debt{color:var(--red);}
+.log-amt.payment{color:var(--green);}
+.log-amt.returned{color:var(--muted);}
+.log-person{font-size:12px;color:#888888;font-weight:600;}
+.log-desc{font-size:13px;color:var(--muted);margin-top:2px;word-break:break-word;}
+.log-foot{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;}
+.log-date{font-size:11.5px;color:var(--muted);font-weight:600;}
+.log-thumb{
+  width:42px;height:42px;border-radius:8px;object-fit:cover;cursor:pointer;
+  border:1.5px solid var(--line);transition:transform .15s;
+}
+.log-thumb:hover{transform:scale(1.05);}
+.log-del{
+  margin-left:auto;background:none;border:none;color:var(--muted);
+  font-size:13px;cursor:pointer;padding:5px 8px;border-radius:8px;transition:.15s;font-weight:600;
+}
+.log-del:hover{background:var(--red-soft);color:var(--red);}
+.log-edit{
+  background:none;border:none;color:var(--muted);
+  font-size:13px;cursor:pointer;padding:5px 8px;border-radius:8px;transition:.15s;font-weight:600;
+}
+.log-edit:hover{background:#FFFFFF12;color:#FFFFFF;}
+
+/* ============================================================
+   BOTTOM NAVIGATION
+   ============================================================ */
+.bottom-nav{
+  position:fixed;bottom:0;left:50%;transform:translateX(-50%);
+  width:100%;max-width:480px;
+  background:rgba(10,10,10,.92);
+  backdrop-filter:saturate(180%) blur(20px);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  border-top:1px solid var(--line);
+  display:flex;justify-content:space-around;
+  padding:8px 4px calc(8px + env(safe-area-inset-bottom));
+  z-index:40;
+}
+.nav-btn{
+  background:none;border:none;cursor:pointer;font-family:inherit;
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:6px 14px;border-radius:14px;color:var(--muted);
+  font-size:11px;font-weight:600;transition:.2s;
+}
+.nav-btn .ico{font-size:20px;transition:transform .2s var(--ease);}
+.nav-btn.active{color:#FFFFFF;}
+.nav-btn.active .ico{transform:translateY(-2px) scale(1.1);}
+.nav-btn.active{background:rgba(255,255,255,.08);}
+
+/* ============================================================
+   MODALS
+   ============================================================ */
+.overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.75);
+  display:flex;align-items:flex-end;justify-content:center;
+  z-index:60;opacity:0;pointer-events:none;transition:opacity .25s;
+  backdrop-filter:blur(4px);
+}
+.overlay.show{opacity:1;pointer-events:auto;}
+.sheet{
+  background:#111111;width:100%;max-width:480px;
+  border-radius:26px 26px 0 0;padding:8px 18px calc(22px + env(safe-area-inset-bottom));
+  max-height:92vh;overflow-y:auto;
+  border-top:1px solid var(--line);
+  transform:translateY(100%);transition:transform .32s var(--ease);
+}
+.overlay.show .sheet{transform:translateY(0);}
+.sheet-grip{width:42px;height:5px;border-radius:99px;background:#333333;margin:8px auto 14px;}
+.sheet h2{font-size:19px;font-weight:800;margin-bottom:4px;}
+.sheet .sub{font-size:13px;color:var(--muted);margin-bottom:18px;}
+
+.field{margin-bottom:14px;}
+.field label{display:block;font-size:13px;font-weight:700;margin-bottom:7px;color:var(--text-2);}
+.field input[type=text],
+.field input[type=number],
+.field input[type=date],
+.field textarea{
+  width:100%;border:1.5px solid var(--line);border-radius:var(--r-sm);
+  padding:13px 14px;font-size:15px;font-family:inherit;color:var(--text);
+  background:#1C1C1C;outline:none;transition:border-color .2s;
+}
+.field input:focus,.field textarea:focus{border-color:#555555;}
+.field textarea{resize:vertical;min-height:64px;}
+.field .hint{font-size:11.5px;color:var(--muted);margin-top:5px;}
+
+/* amount input with RM prefix */
+.amt-input{position:relative;}
+.amt-input span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:700;color:var(--muted);}
+.amt-input input{padding-left:42px !important;font-weight:700;font-variant-numeric:tabular-nums;}
+
+/* photo upload */
+.upload{
+  border:2px dashed var(--line);border-radius:var(--r-md);padding:16px;
+  text-align:center;color:var(--muted);cursor:pointer;transition:.2s;background:var(--card);
+}
+.upload:hover{border-color:#555555;color:var(--text);}
+.upload input{display:none;}
+.upload .preview{max-width:100%;max-height:180px;border-radius:10px;margin-top:4px;}
+.upload .pico{font-size:30px;display:block;margin-bottom:4px;}
+
+.sheet-actions{display:flex;gap:10px;margin-top:6px;}
+.sheet-actions .btn{flex:1;}
+
+/* confirm dialog (centered) */
+.overlay.center{align-items:center;}
+.dialog{
+  background:#161616;width:calc(100% - 48px);max-width:340px;
+  border-radius:var(--r-lg);padding:24px 22px;text-align:center;
+  transform:scale(.9);transition:transform .28s var(--ease);
+  box-shadow:var(--shadow);border:1px solid var(--line);
+}
+.overlay.show .dialog{transform:scale(1);}
+.dialog .d-ico{font-size:40px;margin-bottom:8px;}
+.dialog h3{font-size:18px;margin-bottom:6px;color:var(--text);}
+.dialog p{font-size:14px;color:var(--muted);margin-bottom:20px;}
+.dialog-actions{display:flex;gap:10px;}
+.dialog-actions .btn{flex:1;}
+
+/* full-size photo viewer */
+.photo-viewer{
+  position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:80;
+  display:flex;align-items:center;justify-content:center;padding:20px;
+  opacity:0;pointer-events:none;transition:opacity .25s;
+}
+.photo-viewer.show{opacity:1;pointer-events:auto;}
+.photo-viewer img{max-width:100%;max-height:85vh;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.5);}
+.photo-viewer .close{
+  position:absolute;top:calc(16px + env(safe-area-inset-top));right:18px;
+  width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.18);
+  border:none;color:#fff;font-size:20px;cursor:pointer;
+}
+
+/* settings rows */
+.settings-card{background:var(--card);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);overflow:hidden;margin-bottom:16px;border:1px solid var(--line);}
+.set-row{
+  display:flex;align-items:center;gap:14px;padding:16px;cursor:pointer;
+  border-bottom:1px solid var(--line);transition:background .15s;
+}
+.set-row:last-child{border-bottom:none;}
+.set-row:hover{background:var(--card-hi);}
+.set-ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:18px;flex-shrink:0;background:#222222;}
+.set-text{flex:1;}
+.set-text .t{font-weight:700;font-size:15px;}
+.set-text .d{font-size:12.5px;color:var(--muted);}
+.set-row .chev{color:var(--muted);}
+.set-row.danger .t{color:var(--red);}
+.stat-strip{display:flex;gap:10px;margin-bottom:16px;}
+.stat{flex:1;background:var(--card);border-radius:var(--r-md);padding:14px;text-align:center;box-shadow:var(--shadow-sm);border:1px solid var(--line);}
+.stat .n{font-size:22px;font-weight:800;color:#FFFFFF;}
+.stat .l{font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px;}
+
+/* toast */
+.toast-wrap{position:fixed;bottom:90px;left:0;right:0;display:flex;justify-content:center;z-index:90;pointer-events:none;padding:0 20px;}
+.toast{
+  background:#1E1E1E;color:#FFFFFF;padding:12px 18px;border-radius:14px;
+  font-size:14px;font-weight:600;box-shadow:0 8px 32px rgba(0,0,0,.70);
+  border:1px solid #333333;
+  transform:translateY(20px);opacity:0;transition:.3s var(--ease);max-width:100%;
+  display:flex;align-items:center;gap:8px;
+}
+.toast.show{transform:translateY(0);opacity:1;}
+.toast.good{background:#0D2416;color:var(--green);border-color:#30D15830;}
+.toast.bad{background:#2E1210;color:var(--red);border-color:#FF3B3030;}
+
+/* ============================================================
+   BUILT-IN CALCULATOR
+   ============================================================ */
+.calc-wrap{position:relative;}
+.calc-toggle{
+  position:absolute;right:0;top:0;height:100%;
+  padding:0 14px;background:none;border:none;
+  border-left:1.5px solid var(--line);
+  color:var(--muted);font-size:18px;cursor:pointer;
+  border-radius:0 var(--r-sm) var(--r-sm) 0;
+  transition:background .15s,color .15s;
+  display:flex;align-items:center;
+}
+.calc-toggle:hover,.calc-toggle.active{background:#FFFFFF0F;color:#fff;}
+.calc-toggle.active{color:var(--green);}
+
+.calc-panel{
+  background:#111;border:1.5px solid var(--line);border-radius:var(--r-md);
+  margin-top:10px;overflow:hidden;
+  /* collapsed by default */
+  max-height:0;opacity:0;pointer-events:none;
+  transition:max-height .3s var(--ease), opacity .25s;
+}
+.calc-panel.open{max-height:600px;opacity:1;pointer-events:auto;}
+
+/* Expression + result bar */
+.calc-display{
+  padding:10px 14px 8px;background:#0A0A0A;
+  border-bottom:1px solid var(--line);
+}
+.calc-expr{
+  font-size:12px;color:var(--muted);min-height:16px;
+  font-variant-numeric:tabular-nums;word-break:break-all;
+}
+.calc-result{
+  font-size:28px;font-weight:800;color:#fff;
+  font-variant-numeric:tabular-nums;letter-spacing:-.5px;
+  margin-top:2px;min-height:36px;
+}
+.calc-result.has-val{color:var(--green);}
+.calc-result.err{color:var(--red);font-size:18px;}
+
+/* Item list (food totals) */
+.calc-items{
+  max-height:110px;overflow-y:auto;padding:8px 10px 0;
+  display:flex;flex-direction:column;gap:5px;
+}
+.calc-item{
+  display:flex;align-items:center;justify-content:space-between;
+  background:#1A1A1A;border-radius:8px;padding:6px 10px;font-size:13px;
+}
+.calc-item-label{color:var(--text-2);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.calc-item-amt{font-weight:700;color:#fff;margin:0 8px;flex-shrink:0;font-variant-numeric:tabular-nums;}
+.calc-item-del{background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 4px;flex-shrink:0;}
+.calc-item-del:hover{color:var(--red);}
+.calc-items-total{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:8px 10px;border-top:1px solid var(--line);
+  font-size:13px;color:var(--muted);font-weight:600;
+}
+.calc-items-total span:last-child{color:#fff;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;}
+
+/* Button grid */
+.calc-grid{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:1px;
+  background:var(--line);border-top:1px solid var(--line);
+}
+.calc-btn{
+  background:#161616;border:none;color:#fff;font-size:18px;font-weight:600;
+  padding:16px 0;cursor:pointer;font-family:inherit;
+  transition:background .1s;user-select:none;
+  display:flex;align-items:center;justify-content:center;
+}
+.calc-btn:active{background:#2A2A2A;}
+.calc-btn.op{color:var(--green);font-size:20px;}
+.calc-btn.eq{background:var(--green);color:#000;font-size:20px;}
+.calc-btn.eq:active{background:#25b04e;}
+.calc-btn.clr{color:var(--red);}
+.calc-btn.zero{grid-column:span 2;}
+.calc-btn.add-item{
+  grid-column:span 4;background:#1C1C1C;color:var(--green);
+  font-size:14px;font-weight:700;border-top:1px solid var(--line);
+  padding:13px;gap:6px;
+}
+.calc-btn.add-item:active{background:#262626;}
+.calc-btn.use{
+  grid-column:span 4;background:#fff;color:#000;
+  font-size:14px;font-weight:800;border-top:1px solid var(--line);padding:14px;
+}
+.calc-btn.use:active{filter:brightness(.9);}
+
+@media (prefers-reduced-motion:reduce){
+  *{animation:none !important;transition:none !important;}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ HEADER ============ -->
+  <header class="header">
+    <div class="brand">
+      <div class="logo">$</div>
+      <div>
+        <h1>Owed</h1>
+        <div class="sub">Track who owes you money</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ MAIN CONTENT ============ -->
+  <main class="main" id="main">
+
+    <!-- HOME -->
+    <section class="view active" id="view-home"></section>
+
+    <!-- PEOPLE -->
+    <section class="view" id="view-people"></section>
+
+    <!-- HISTORY -->
+    <section class="view" id="view-history"></section>
+
+    <!-- SETTINGS -->
+    <section class="view" id="view-settings"></section>
+
+  </main>
+
+  <!-- ============ BOTTOM NAV ============ -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-nav="home"><span class="ico">🏠</span>Home</button>
+    <button class="nav-btn" data-nav="people"><span class="ico">👥</span>People</button>
+    <button class="nav-btn" data-nav="history"><span class="ico">🧾</span>History</button>
+    <button class="nav-btn" data-nav="settings"><span class="ico">⚙️</span>Settings</button>
+  </nav>
+
+</div>
+
+<!-- ============ MODAL / SHEET HOST ============ -->
+<div class="overlay" id="sheetOverlay"><div class="sheet" id="sheet"></div></div>
+
+<!-- ============ CONFIRM DIALOG HOST ============ -->
+<div class="overlay center" id="dialogOverlay"><div class="dialog" id="dialog"></div></div>
+
+<!-- ============ PHOTO VIEWER ============ -->
+<div class="photo-viewer" id="photoViewer">
+  <button class="close" data-close-photo>✕</button>
+  <img id="photoViewerImg" alt="Evidence photo">
+</div>
+
+<!-- ============ TOAST ============ -->
+<div class="toast-wrap"><div class="toast" id="toast"></div></div>
+
+<script>
+/* ============================================================
+   STORAGE LAYER
+   Everything lives in localStorage under one key.
+   ============================================================ */
+const STORE_KEY = "owed.debttracker.v1";
+
+let state = loadState();
+let currentView = "home";
+
+/* People sort + history order are remembered in state.settings */
+function loadState(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      // ensure required shape
+      parsed.people = Array.isArray(parsed.people) ? parsed.people : [];
+      parsed.settings = parsed.settings || {};
+      parsed.settings.sort = parsed.settings.sort || "az";
+      parsed.settings.histOrder = parsed.settings.histOrder || "new";
+      return parsed;
+    }
+  }catch(e){ console.warn("Failed to load state", e); }
+  return { people:[], settings:{ sort:"az", histOrder:"new" } };
+}
+
+function saveState(){
+  try{
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  }catch(e){
+    // Most likely the storage quota was exceeded by large photos.
+    console.error(e);
+    toast("Storage full — try smaller photos", "bad");
+  }
+}
+
+/* ============================================================
+   HELPERS
+   ============================================================ */
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+
+/* Format a number as Malaysian Ringgit: RM 1,250.50 */
+function fmtRM(n){
+  const v = Math.max(0, Number(n) || 0);
+  return "RM " + v.toLocaleString("en-MY", {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+
+/* Pretty date for display, from a YYYY-MM-DD string */
+function fmtDate(iso){
+  if(!iso) return "";
+  const d = new Date(iso + "T00:00:00");
+  if(isNaN(d)) return iso;
+  return d.toLocaleDateString("en-GB", {day:"numeric", month:"short", year:"numeric"});
+}
+
+/* Today as YYYY-MM-DD for date input defaults */
+function today(){
+  const d = new Date();
+  const off = d.getTimezoneOffset();
+  return new Date(d.getTime() - off*60000).toISOString().slice(0,10);
+}
+
+/* Escape user text before injecting into innerHTML */
+function esc(s){
+  return String(s ?? "").replace(/[&<>"']/g, c =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+/* Stable color for an avatar, derived from the name */
+function colorFor(name){
+  /* Muted but readable colours that look good on near-black cards */
+  const palette = ["#C0392B","#27AE60","#8E44AD","#D35400","#2980B9","#16A085","#E74C3C","#1ABC9C"];
+  let h = 0;
+  for(const ch of name) h = (h*31 + ch.charCodeAt(0)) >>> 0;
+  return palette[h % palette.length];
+}
+
+const findPerson = id => state.people.find(p => p.id === id);
+
+/* ----------------------------------------------------------
+   BALANCE MATH — debt is ALWAYS derived from the logs, so
+   deleting a log automatically recalculates correctly.
+   Logs are replayed in chronological (date, then created) order:
+     debt      -> balance += amount
+     payment   -> balance = max(0, balance - amount)   (no negatives)
+     returned  -> balance = 0
+   ---------------------------------------------------------- */
+function sortedLogsAsc(person){
+  return [...person.logs].sort((a,b) =>
+    (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (a.created - b.created));
+}
+
+function balanceOf(person){
+  let bal = 0;
+  for(const log of sortedLogsAsc(person)){
+    if(log.type === "debt")          bal += Number(log.amount);
+    else if(log.type === "payment")  bal = Math.max(0, bal - Number(log.amount));
+    else if(log.type === "returned") bal = 0;
+  }
+  return Math.round(bal*100)/100;
+}
+
+/* Build display-ready logs in the requested order.
+   For "returned" logs we compute how much was actually cleared
+   at that point in time (so it stays correct after deletions). */
+function displayLogs(person, order){
+  const asc = sortedLogsAsc(person);
+  let running = 0;
+  const annotated = asc.map(log => {
+    let shown = Number(log.amount);
+    if(log.type === "debt") running += Number(log.amount);
+    else if(log.type === "payment") running = Math.max(0, running - Number(log.amount));
+    else if(log.type === "returned"){ shown = running; running = 0; }
+    return {...log, shownAmount: shown};
+  });
+  return order === "old" ? annotated : annotated.reverse();
+}
+
+/* ============================================================
+   IMAGE HANDLING
+   Read an uploaded image, downscale it on a canvas, and return
+   a compressed base64 string so localStorage stays small.
+   ============================================================ */
+function readAndCompress(file){
+  return new Promise((resolve, reject) => {
+    if(!file){ resolve(null); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const MAX = 1000;                         // max edge length (px)
+        let {width:w, height:h} = img;
+        if(w > h && w > MAX){ h = h*MAX/w; w = MAX; }
+        else if(h > MAX){ w = w*MAX/h; h = MAX; }
+        const cv = document.createElement("canvas");
+        cv.width = w; cv.height = h;
+        cv.getContext("2d").drawImage(img, 0, 0, w, h);
+        resolve(cv.toDataURL("image/jpeg", 0.7));  // compressed JPEG base64
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ============================================================
+   RENDERING — each view rebuilds its own section
+   ============================================================ */
+function render(){
+  renderHome();
+  renderPeople();
+  renderHistory();
+  renderSettings();
+}
+
+/* ---------- HOME ---------- */
+function renderHome(){
+  const el = document.getElementById("view-home");
+  const total = state.people.reduce((s,p) => s + balanceOf(p), 0);
+
+  // Balance hero
+  const isZero = total <= 0.0001;
+  let html = `
+    <div class="balance-card ${isZero ? "zero":""}">
+      <div class="balance-label">Total Money Owed To Me</div>
+      <div class="balance-amount">${fmtRM(total)}</div>
+      <div class="balance-meta">
+        <span class="dot"></span>
+        ${isZero ? "All money returned 🎉" : `${countOwing()} ${countOwing()===1?"person owes":"people owe"} you`}
+      </div>
+    </div>`;
+
+  // Leaderboard
+  html += `<div class="section-title">🏆 Top 3 — Owes You Most</div>`;
+  const ranked = state.people
+    .map(p => ({p, bal:balanceOf(p)}))
+    .filter(x => x.bal > 0)
+    .sort((a,b) => b.bal - a.bal)
+    .slice(0,3);
+
+  if(ranked.length === 0){
+    html += emptyState("😌","Nobody owes you","Once someone owes you money, your top debtors show up here.");
+  }else{
+    const medals = ["🥇","🥈","🥉"];
+    html += `<div class="leaderboard">`;
+    ranked.forEach((x,i) => {
+      html += `
+        <div class="lb-item ${i===0?"top1":""}">
+          <div class="lb-rank">${medals[i]}</div>
+          <div class="lb-info">
+            <div class="lb-name">${esc(x.p.name)}</div>
+            <div class="lb-tag">Rank #${i+1}</div>
+          </div>
+          <div class="lb-amount">${fmtRM(x.bal)}</div>
+        </div>`;
+    });
+    html += `</div>`;
+  }
+  el.innerHTML = html;
+}
+
+function countOwing(){
+  return state.people.filter(p => balanceOf(p) > 0).length;
+}
+
+/* ---------- PEOPLE ---------- */
+let searchTerm = "";
+
+function renderPeople(){
+  const el = document.getElementById("view-people");
+  const sort = state.settings.sort;
+
+  let html = `
+    <button class="btn btn-primary btn-block fab-add" data-action="add-person">＋ Add Person</button>
+    <div class="toolbar">
+      <div class="search">
+        <span>🔍</span>
+        <input type="text" id="searchInput" placeholder="Search people by name" value="${esc(searchTerm)}">
+      </div>
+      <div class="row">
+        <div class="select-wrap">
+          <select id="sortSelect">
+            <option value="az"    ${sort==="az"?"selected":""}>Alphabetical (A–Z)</option>
+            <option value="most"  ${sort==="most"?"selected":""}>Most money owed</option>
+            <option value="free"  ${sort==="free"?"selected":""}>Debt free first</option>
+            <option value="owes"  ${sort==="owes"?"selected":""}>Still owing first</option>
+          </select>
+        </div>
+      </div>
+    </div>`;
+
+  // filter + sort
+  let list = state.people.map(p => ({p, bal:balanceOf(p)}));
+  if(searchTerm.trim()){
+    const q = searchTerm.trim().toLowerCase();
+    list = list.filter(x => x.p.name.toLowerCase().includes(q));
+  }
+  list.sort((a,b) => {
+    switch(sort){
+      case "most": return b.bal - a.bal || a.p.name.localeCompare(b.p.name);
+      case "free": return (a.bal>0) - (b.bal>0) || a.p.name.localeCompare(b.p.name);
+      case "owes": return (b.bal>0) - (a.bal>0) || b.bal - a.bal || a.p.name.localeCompare(b.p.name);
+      default:     return a.p.name.localeCompare(b.p.name);
+    }
+  });
+
+  if(state.people.length === 0){
+    html += emptyState("👋","No people yet","Tap “Add Person” to start tracking who owes you.");
+  }else if(list.length === 0){
+    html += emptyState("🔍","No matches","No one matches that search. Try a different name.");
+  }else{
+    html += `<div class="person-list">`;
+    list.forEach(({p,bal}) => {
+      const owes = bal > 0;
+      const initial = esc(p.name.trim().charAt(0).toUpperCase() || "?");
+      html += `
+        <div class="person">
+          <div class="person-head">
+            <div class="avatar" style="background:${colorFor(p.name)}">${initial}</div>
+            <div class="person-meta">
+              <div class="person-name">${esc(p.name)}</div>
+              <div class="person-amt ${owes?"owes":"free"}">${fmtRM(bal)}</div>
+            </div>
+            <div class="badge ${owes?"owes":"free"}">${owes?"● Owes Money":"✓ Debt Free"}</div>
+            <button class="person-del" data-action="remove-person" data-id="${p.id}" title="Remove">🗑️</button>
+          </div>
+          <div class="person-actions">
+            <button class="btn btn-soft"   data-action="add-debt"   data-id="${p.id}">➕ Add Debt</button>
+            <button class="btn btn-soft"   data-action="record-pay" data-id="${p.id}">💵 Record Payment</button>
+            <button class="btn btn-green wide"  data-action="returned"   data-id="${p.id}">✓ Everything Returned</button>
+            <button class="btn btn-ghost wide"  data-action="view-hist"  data-id="${p.id}">🧾 View History</button>
+          </div>
+        </div>`;
+    });
+    html += `</div>`;
+  }
+  el.innerHTML = html;
+}
+
+/* ---------- HISTORY (global feed across everyone) ---------- */
+function renderHistory(){
+  const el = document.getElementById("view-history");
+  const order = state.settings.histOrder;
+
+  // gather all logs with their owner & derived display amount
+  let all = [];
+  state.people.forEach(p => {
+    displayLogs(p, "old").forEach(log => all.push({...log, personName:p.name, personId:p.id}));
+  });
+  all.sort((a,b) =>
+    (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (a.created - b.created));
+  if(order === "new") all.reverse();
+
+  let html = `
+    <div class="section-title">🧾 All Activity</div>
+    <div class="hist-controls">
+      <div style="font-size:13px;color:var(--muted);font-weight:600">${all.length} ${all.length===1?"entry":"entries"}</div>
+      <button class="btn btn-soft" style="padding:9px 14px;font-size:13px" data-action="toggle-hist-order">
+        ${order==="new" ? "⌄ Newest first" : "⌃ Oldest first"}
+      </button>
+    </div>`;
+
+  if(all.length === 0){
+    html += emptyState("🗒️","No history yet","Debts, payments and returns will appear here as a timeline.");
+  }else{
+    html += all.map(log => logCard(log, true)).join("");
+  }
+  el.innerHTML = html;
+}
+
+/* Build a single log card. showPerson=true on the global feed. */
+function logCard(log, showPerson){
+  const meta = {
+    debt:     {label:"Debt Added",    icon:"➕", sign:"+"},
+    payment:  {label:"Payment Made",  icon:"💵", sign:"−"},
+    returned: {label:"Fully Returned",icon:"✓",  sign:""}
+  }[log.type];
+  return `
+    <div class="log">
+      <div class="log-icon ${log.type}">${meta.icon}</div>
+      <div class="log-body">
+        <div class="log-top">
+          <div>
+            <div class="log-type">${meta.label}</div>
+            ${showPerson ? `<div class="log-person">${esc(log.personName)}</div>` : ""}
+          </div>
+          <div class="log-amt ${log.type}">${meta.sign}${fmtRM(log.shownAmount)}</div>
+        </div>
+        ${log.desc ? `<div class="log-desc">${esc(log.desc)}</div>` : ""}
+        <div class="log-foot">
+          <span class="log-date">📅 ${fmtDate(log.date)}</span>
+          ${log.photo ? `<img class="log-thumb" src="${log.photo}" data-action="view-photo" alt="Evidence">` : ""}
+          <button class="log-edit" data-action="edit-log" data-person="${log.personId}" data-log="${log.id}">Edit</button>
+          <button class="log-del"  data-action="delete-log" data-person="${log.personId}" data-log="${log.id}">Delete</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ---------- SETTINGS ---------- */
+function renderSettings(){
+  const el = document.getElementById("view-settings");
+  const totalLogs = state.people.reduce((s,p) => s + p.logs.length, 0);
+  el.innerHTML = `
+    <div class="section-title">⚙️ Settings</div>
+    <div class="stat-strip">
+      <div class="stat"><div class="n">${state.people.length}</div><div class="l">People</div></div>
+      <div class="stat"><div class="n">${countOwing()}</div><div class="l">Owing</div></div>
+      <div class="stat"><div class="n">${totalLogs}</div><div class="l">Logs</div></div>
+    </div>
+    <div class="settings-card">
+      <div class="set-row" data-action="export">
+        <div class="set-ico">📤</div>
+        <div class="set-text"><div class="t">Export data</div><div class="d">Download everything as a JSON file</div></div>
+        <div class="chev">›</div>
+      </div>
+      <div class="set-row" data-action="import">
+        <div class="set-ico">📥</div>
+        <div class="set-text"><div class="t">Import data</div><div class="d">Restore from a JSON backup</div></div>
+        <div class="chev">›</div>
+      </div>
+      <div class="set-row danger" data-action="clear">
+        <div class="set-ico">🗑️</div>
+        <div class="set-text"><div class="t">Clear all data</div><div class="d">Permanently delete everything</div></div>
+        <div class="chev">›</div>
+      </div>
+    </div>
+    <input type="file" id="importFile" accept="application/json" style="display:none">
+    <p style="text-align:center;font-size:12px;color:var(--muted);margin-top:8px">
+      Works fully offline · Data stays on this device
+    </p>`;
+}
+
+/* Reusable empty state block */
+function emptyState(emoji, title, text){
+  return `<div class="empty"><span class="emoji">${emoji}</span><h3>${esc(title)}</h3><p>${esc(text)}</p></div>`;
+}
+
+/* ============================================================
+   NAVIGATION
+   ============================================================ */
+function go(view){
+  currentView = view;
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+  document.getElementById("view-"+view).classList.add("active");
+  document.querySelectorAll(".nav-btn").forEach(b =>
+    b.classList.toggle("active", b.dataset.nav === view));
+  document.getElementById("main").scrollTop = 0;
+}
+
+/* ============================================================
+   MODAL (bottom sheet) HELPERS
+   ============================================================ */
+let pendingPhoto = null;            // base64 held while a form is open
+
+function openSheet(html){
+  document.getElementById("sheet").innerHTML =
+    `<div class="sheet-grip"></div>` + html;
+  document.getElementById("sheetOverlay").classList.add("show");
+}
+function closeSheet(){
+  document.getElementById("sheetOverlay").classList.remove("show");
+  pendingPhoto = null;
+  CalcState.closeCalc();
+}
+
+/* Confirm dialog returns a Promise<boolean> */
+function confirmDialog({icon="⚠️", title, message, confirmText="Confirm", danger=true}){
+  return new Promise(resolve => {
+    const dlg = document.getElementById("dialog");
+    dlg.innerHTML = `
+      <div class="d-ico">${icon}</div>
+      <h3>${esc(title)}</h3>
+      <p>${esc(message)}</p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" id="dlgCancel">Cancel</button>
+        <button class="btn ${danger?"btn-danger":"btn-primary"}" id="dlgOk">${esc(confirmText)}</button>
+      </div>`;
+    const ov = document.getElementById("dialogOverlay");
+    ov.classList.add("show");
+    const done = (val) => { ov.classList.remove("show"); resolve(val); };
+    dlg.querySelector("#dlgCancel").onclick = () => done(false);
+    dlg.querySelector("#dlgOk").onclick = () => done(true);
+    ov.onclick = (e) => { if(e.target === ov) done(false); };
+  });
+}
+
+/* Shared markup for the optional photo uploader inside a form */
+function uploadField(){
+  return `
+    <div class="field">
+      <label>Evidence photo (optional)</label>
+      <label class="upload" id="uploadBox">
+        <input type="file" id="photoInput" accept="image/*">
+        <span class="pico">📷</span>
+        <span id="uploadText">Tap to add a photo</span>
+        <img class="preview" id="photoPreview" style="display:none">
+      </label>
+      <div class="hint">Photos are compressed and saved on your device.</div>
+    </div>`;
+}
+
+/* ============================================================
+   BUILT-IN CALCULATOR
+   ─────────────────────────────────────────────────────────────
+   Replaces the plain amt-input in Add Debt, Record Payment and
+   Edit Log forms.  Each form calls calcField(inputId) which
+   renders the RM input + a toggle button + the collapsible
+   calculator panel.  CalcState manages all calculator logic.
+   ============================================================ */
+
+/* Returns the HTML string for an amount field + embedded calc */
+function calcField(inputId, currentValue = ""){
+  const val = currentValue ? `value="${currentValue}"` : "";
+  return `
+    <div class="calc-wrap">
+      <!-- RM text input (the "real" form value) -->
+      <div class="amt-input" style="position:relative;">
+        <span>RM</span>
+        <input type="number" id="${inputId}" inputmode="decimal"
+          min="0.01" step="0.01" placeholder="0.00" ${val}
+          style="padding-right:52px">
+        <button type="button" class="calc-toggle" id="calcToggleBtn" title="Open calculator">⌗</button>
+      </div>
+
+      <!-- Collapsible calculator panel -->
+      <div class="calc-panel" id="calcPanel">
+
+        <!-- Display -->
+        <div class="calc-display">
+          <div class="calc-expr" id="calcExpr"></div>
+          <div class="calc-result" id="calcResult">0</div>
+        </div>
+
+        <!-- Item list (for food totals) -->
+        <div id="calcItemsWrap" style="display:none">
+          <div class="calc-items" id="calcItemsList"></div>
+          <div class="calc-items-total">
+            <span>Items total</span>
+            <span id="calcItemsTotal">RM 0.00</span>
+          </div>
+        </div>
+
+        <!-- Button grid -->
+        <div class="calc-grid">
+          <button type="button" class="calc-btn clr" data-calc="AC">AC</button>
+          <button type="button" class="calc-btn op"  data-calc="DEL">⌫</button>
+          <button type="button" class="calc-btn op"  data-calc="%">%</button>
+          <button type="button" class="calc-btn op"  data-calc="÷">÷</button>
+
+          <button type="button" class="calc-btn" data-calc="7">7</button>
+          <button type="button" class="calc-btn" data-calc="8">8</button>
+          <button type="button" class="calc-btn" data-calc="9">9</button>
+          <button type="button" class="calc-btn op" data-calc="×">×</button>
+
+          <button type="button" class="calc-btn" data-calc="4">4</button>
+          <button type="button" class="calc-btn" data-calc="5">5</button>
+          <button type="button" class="calc-btn" data-calc="6">6</button>
+          <button type="button" class="calc-btn op" data-calc="−">−</button>
+
+          <button type="button" class="calc-btn" data-calc="1">1</button>
+          <button type="button" class="calc-btn" data-calc="2">2</button>
+          <button type="button" class="calc-btn" data-calc="3">3</button>
+          <button type="button" class="calc-btn op" data-calc="+">+</button>
+
+          <button type="button" class="calc-btn zero" data-calc="0">0</button>
+          <button type="button" class="calc-btn" data-calc=".">.</button>
+          <button type="button" class="calc-btn eq"  data-calc="=">=</button>
+
+          <button type="button" class="calc-btn add-item" data-calc="ADD_ITEM">
+            ＋ Add as item &nbsp;<span style="opacity:.6;font-size:12px">(food / split)</span>
+          </button>
+          <button type="button" class="calc-btn use" data-calc="USE_TOTAL">
+            ✓ Use this amount
+          </button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/* ── CalcState ───────────────────────────────────────────── */
+const CalcState = (() => {
+  let expr    = "";        // raw expression string shown on display
+  let items   = [];        // [{label, amount}] for food-split list
+  let targetId = "";       // which <input> to push the final value into
+
+  /* Evaluate the expression safely; returns a number or null */
+  function evaluate(e){
+    if(!e) return null;
+    // Replace display chars with JS operators
+    const safe = e
+      .replace(/÷/g, "/")
+      .replace(/×/g, "*")
+      .replace(/−/g, "-")
+      .replace(/[^0-9+\-*/.%()]/g, "");
+    try{
+      // eslint-disable-next-line no-new-func
+      const r = Function('"use strict";return (' + safe + ')')();
+      if(!isFinite(r)) return null;
+      return Math.round(r * 100) / 100;
+    }catch{ return null; }
+  }
+
+  function resultEl(){ return document.getElementById("calcResult"); }
+  function exprEl()  { return document.getElementById("calcExpr"); }
+
+  function refreshDisplay(){
+    const exEl = exprEl();
+    const reEl = resultEl();
+    if(!exEl || !reEl) return;
+    exEl.textContent = expr;
+    const val = evaluate(expr);
+    if(expr === ""){
+      reEl.textContent = "0";
+      reEl.className = "calc-result";
+    } else if(val === null){
+      reEl.textContent = "Error";
+      reEl.className = "calc-result err";
+    } else {
+      reEl.textContent = fmtRM(val);
+      reEl.className = "calc-result has-val";
+    }
+  }
+
+  function refreshItems(){
+    const wrap  = document.getElementById("calcItemsWrap");
+    const list  = document.getElementById("calcItemsList");
+    const total = document.getElementById("calcItemsTotal");
+    if(!wrap || !list || !total) return;
+    if(items.length === 0){ wrap.style.display = "none"; return; }
+    wrap.style.display = "block";
+    const sum = items.reduce((s,i) => s + i.amount, 0);
+    list.innerHTML = items.map((it, idx) => `
+      <div class="calc-item">
+        <span class="calc-item-label">${esc(it.label || "Item "+(idx+1))}</span>
+        <span class="calc-item-amt">${fmtRM(it.amount)}</span>
+        <button type="button" class="calc-item-del" data-item-del="${idx}">✕</button>
+      </div>`).join("");
+    total.textContent = fmtRM(Math.round(sum*100)/100);
+  }
+
+  function handleButton(key){
+    switch(key){
+      case "AC":
+        expr = "";
+        refreshDisplay();
+        break;
+
+      case "DEL":
+        expr = expr.slice(0, -1);
+        refreshDisplay();
+        break;
+
+      case "%":{
+        const v = evaluate(expr);
+        if(v !== null){ expr = String(v / 100); refreshDisplay(); }
+        break;
+      }
+
+      case "=": {
+        const v = evaluate(expr);
+        if(v !== null){ expr = String(v); refreshDisplay(); }
+        break;
+      }
+
+      case "ADD_ITEM":{
+        /* Evaluate current expression and push to item list */
+        const v = evaluate(expr);
+        if(v === null || v <= 0){ toast("Nothing to add", "bad"); return; }
+        items.push({ label:"Item "+(items.length+1), amount:Math.round(v*100)/100 });
+        expr = "";
+        refreshDisplay();
+        refreshItems();
+        break;
+      }
+
+      case "USE_TOTAL":{
+        /* Sum items if any, else use the displayed expression value */
+        let final;
+        if(items.length > 0){
+          final = Math.round(items.reduce((s,i) => s+i.amount, 0) * 100) / 100;
+        } else {
+          final = evaluate(expr);
+        }
+        if(final === null || final <= 0){ toast("Enter a valid amount first", "bad"); return; }
+        const inp = document.getElementById(targetId);
+        if(inp){
+          inp.value = final.toFixed(2);
+          inp.dispatchEvent(new Event("input"));  // in case anything listens
+        }
+        closeCalc();
+        toast(`RM ${final.toFixed(2)} applied`, "good");
+        break;
+      }
+
+      default:
+        /* Digits, decimal point, operators */
+        if("0123456789.".includes(key)){
+          // prevent double decimal within the current number segment
+          const lastOp = expr.search(/[+\-×÷*\/](?=[^+\-×÷*\/]*$)/);
+          const segment = lastOp >= 0 ? expr.slice(lastOp+1) : expr;
+          if(key === "." && segment.includes(".")) return;
+        }
+        expr += key;
+        refreshDisplay();
+    }
+  }
+
+  /* Toggle open / close */
+  function toggleCalc(inputId){
+    const panel  = document.getElementById("calcPanel");
+    const toggle = document.getElementById("calcToggleBtn");
+    if(!panel) return;
+    const opening = !panel.classList.contains("open");
+    if(opening){
+      targetId = inputId;
+      /* Pre-load the current value from the input as the starting expression */
+      const inp = document.getElementById(inputId);
+      const current = inp ? inp.value.trim() : "";
+      expr  = current && parseFloat(current) > 0 ? current : "";
+      items = [];
+      panel.classList.add("open");
+      toggle && toggle.classList.add("active");
+      refreshDisplay();
+      refreshItems();
+    } else {
+      closeCalc();
+    }
+  }
+
+  function closeCalc(){
+    const panel  = document.getElementById("calcPanel");
+    const toggle = document.getElementById("calcToggleBtn");
+    if(panel)  panel.classList.remove("open");
+    if(toggle) toggle.classList.remove("active");
+    expr  = "";
+    items = [];
+  }
+
+  /* Delete an item from the food list */
+  function deleteItem(idx){
+    items.splice(idx, 1);
+    refreshItems();
+  }
+
+  return { toggleCalc, handleButton, deleteItem, closeCalc };
+})();
+
+/* ── Wire calculator click events (delegated) ──────────── */
+/* These listeners attach once; they catch clicks inside any
+   dynamically rendered calculator regardless of which form opened it. */
+document.addEventListener("click", e => {
+  /* Calculator button */
+  const cb = e.target.closest("[data-calc]");
+  if(cb){ e.preventDefault(); CalcState.handleButton(cb.dataset.calc); return; }
+
+  /* Toggle button */
+  if(e.target.closest("#calcToggleBtn")){
+    e.preventDefault();
+    /* Find which amount input this toggle belongs to — walk siblings */
+    const wrap = e.target.closest(".calc-wrap");
+    const inp  = wrap && wrap.querySelector("input[type=number]");
+    if(inp) CalcState.toggleCalc(inp.id);
+    return;
+  }
+
+  /* Delete item in food list */
+  const delBtn = e.target.closest("[data-item-del]");
+  if(delBtn){ e.preventDefault(); CalcState.deleteItem(Number(delBtn.dataset.itemDel)); return; }
+});
+
+/* ============================================================
+   FORMS
+   ============================================================ */
+function openAddPerson(){
+  openSheet(`
+    <h2>Add Person</h2>
+    <div class="sub">Who do you want to start tracking?</div>
+    <div class="field">
+      <label>Name</label>
+      <input type="text" id="personName" placeholder="e.g. Aiman" autocomplete="off">
+    </div>
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" data-action="close-sheet">Cancel</button>
+      <button class="btn btn-primary" data-action="submit-person">Add Person</button>
+    </div>`);
+  setTimeout(() => document.getElementById("personName")?.focus(), 200);
+}
+
+function submitPerson(){
+  const name = document.getElementById("personName").value.trim();
+  if(!name){ toast("Enter a name first", "bad"); return; }
+  state.people.push({ id:uid(), name, logs:[] });
+  saveState(); render(); closeSheet();
+  toast("Person added", "good");
+}
+
+function openDebtForm(id){
+  const p = findPerson(id); if(!p) return;
+  openSheet(`
+    <h2>Add Debt</h2>
+    <div class="sub">${esc(p.name)} borrows from you</div>
+    <div class="field">
+      <label>Amount (RM)</label>
+      ${calcField("debtAmount")}
+    </div>
+    <div class="field">
+      <label>Reason / description</label>
+      <input type="text" id="debtReason" placeholder="e.g. Lunch, movie tickets" autocomplete="off">
+    </div>
+    <div class="field">
+      <label>Date</label>
+      <input type="date" id="debtDate" value="${today()}" max="${today()}">
+    </div>
+    ${uploadField()}
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" data-action="close-sheet">Cancel</button>
+      <button class="btn btn-red" data-action="submit-debt" data-id="${id}">Add Debt</button>
+    </div>`);
+}
+
+function submitDebt(id){
+  const p = findPerson(id); if(!p) return;
+  const amount = parseFloat(document.getElementById("debtAmount").value);
+  const reason = document.getElementById("debtReason").value.trim();
+  const date = document.getElementById("debtDate").value || today();
+  if(!(amount > 0)){ toast("Enter a valid amount", "bad"); return; }
+  p.logs.push({ id:uid(), type:"debt", amount:round2(amount), desc:reason, date, photo:pendingPhoto, created:Date.now() });
+  saveState(); render(); closeSheet();
+  toast(`Added ${fmtRM(amount)} debt`, "good");
+}
+
+function openPaymentForm(id){
+  const p = findPerson(id); if(!p) return;
+  const bal = balanceOf(p);
+  openSheet(`
+    <h2>Record Payment</h2>
+    <div class="sub">${esc(p.name)} currently owes ${fmtRM(bal)}</div>
+    <div class="field">
+      <label>Amount paid back (RM)</label>
+      ${calcField("payAmount")}
+      <div class="hint" style="margin-top:8px">Paying more than owed simply clears the debt to RM 0.00.</div>
+    </div>
+    <div class="field">
+      <label>Date</label>
+      <input type="date" id="payDate" value="${today()}" max="${today()}">
+    </div>
+    <div class="field">
+      <label>Note (optional)</label>
+      <input type="text" id="payNote" placeholder="e.g. Paid via DuitNow" autocomplete="off">
+    </div>
+    ${uploadField()}
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" data-action="close-sheet">Cancel</button>
+      <button class="btn btn-green" data-action="submit-pay" data-id="${id}">Record Payment</button>
+    </div>`);
+}
+
+function submitPayment(id){
+  const p = findPerson(id); if(!p) return;
+  const amount = parseFloat(document.getElementById("payAmount").value);
+  const note = document.getElementById("payNote").value.trim();
+  const date = document.getElementById("payDate").value || today();
+  if(!(amount > 0)){ toast("Enter a valid amount", "bad"); return; }
+  p.logs.push({ id:uid(), type:"payment", amount:round2(amount), desc:note, date, photo:pendingPhoto, created:Date.now() });
+  saveState(); render(); closeSheet();
+  toast(`Recorded ${fmtRM(amount)} payment`, "good");
+}
+
+async function everythingReturned(id){
+  const p = findPerson(id); if(!p) return;
+  const bal = balanceOf(p);
+  if(bal <= 0){ toast(`${p.name} is already debt free`, "good"); return; }
+  const ok = await confirmDialog({
+    icon:"✅", title:"Mark everything returned?",
+    message:`This clears ${p.name}'s ${fmtRM(bal)} debt to RM 0.00 and logs it in history.`,
+    confirmText:"Clear debt", danger:false
+  });
+  if(!ok) return;
+  p.logs.push({ id:uid(), type:"returned", amount:bal, desc:"All debts cleared", date:today(), photo:null, created:Date.now() });
+  saveState(); render();
+  toast(`${p.name} is now debt free 🎉`, "good");
+}
+
+/* ---------- per-person history modal ---------- */
+function openHistory(id){
+  renderHistoryModal(id);
+}
+function renderHistoryModal(id){
+  const p = findPerson(id); if(!p) return;
+  const order = state.settings.histOrder;
+  const logs = displayLogs(p, order);
+  const bal = balanceOf(p);
+
+  let body = `
+    <h2>${esc(p.name)}</h2>
+    <div class="sub">${bal>0 ? `Owes you ${fmtRM(bal)}` : "Debt free ✓"} · ${p.logs.length} ${p.logs.length===1?"entry":"entries"}</div>
+    <div class="hist-controls">
+      <span style="font-size:13px;color:var(--muted);font-weight:600">History</span>
+      <button class="btn btn-soft" style="padding:9px 14px;font-size:13px" data-action="toggle-hist-order-modal" data-id="${id}">
+        ${order==="new" ? "⌄ Newest first" : "⌃ Oldest first"}
+      </button>
+    </div>`;
+
+  if(logs.length === 0){
+    body += emptyState("🗒️","No history yet","Add a debt or record a payment to see it logged here.");
+  }else{
+    body += logs.map(log => logCard({...log, personId:id}, false)).join("");
+  }
+  body += `<div class="sheet-actions" style="margin-top:14px">
+             <button class="btn btn-primary btn-block" data-action="close-sheet">Done</button>
+           </div>`;
+  openSheet(body);
+}
+
+/* ============================================================
+   LOG DELETION (with automatic balance recalculation)
+   ============================================================ */
+async function deleteLog(personId, logId){
+  const p = findPerson(personId); if(!p) return;
+  const ok = await confirmDialog({
+    icon:"🗑️", title:"Delete this entry?",
+    message:"It will be removed and the balance recalculated from the remaining logs.",
+    confirmText:"Delete"
+  });
+  if(!ok) return;
+  p.logs = p.logs.filter(l => l.id !== logId);   // remaining logs => balance recomputed on render
+  saveState(); render();
+  // if the per-person modal is open, refresh it
+  if(document.getElementById("sheetOverlay").classList.contains("show")){
+    renderHistoryModal(personId);
+  }
+  toast("Entry deleted", "good");
+}
+
+/* ============================================================
+   LOG EDITING — pre-filled sheet for any log type
+   ============================================================ */
+function openEditLog(personId, logId){
+  const p = findPerson(personId); if(!p) return;
+  const log = p.logs.find(l => l.id === logId); if(!log) return;
+
+  // Labels per type
+  const labels = {
+    debt:     { title:"Edit Debt",     amtLabel:"Amount (RM)",       descLabel:"Reason / description", descHint:"e.g. Lunch, movie tickets" },
+    payment:  { title:"Edit Payment",  amtLabel:"Amount paid back (RM)", descLabel:"Note (optional)",  descHint:"e.g. Paid via DuitNow" },
+    returned: { title:"Edit Return",   amtLabel:"Amount cleared (RM)",   descLabel:"Note (optional)",  descHint:"" }
+  };
+  const L = labels[log.type];
+
+  // pendingPhoto starts as the existing photo (or null)
+  pendingPhoto = log.photo || null;
+
+  const existingPhoto = log.photo
+    ? `<img class="preview" id="photoPreview" src="${log.photo}" style="display:block;max-width:100%;max-height:180px;border-radius:10px;margin-top:4px;">`
+    : `<img class="preview" id="photoPreview" style="display:none">`;
+
+  const uploadLabel = log.photo ? "Photo saved · tap to change" : "Tap to add a photo";
+
+  const amtField = log.type === "returned"
+    ? `<div class="amt-input"><span>RM</span>
+         <input type="number" id="editAmount" inputmode="decimal" min="0.01" step="0.01"
+           value="${log.amount}" placeholder="0.00" readonly style="opacity:.5;cursor:not-allowed;padding-right:14px">
+       </div>
+       <div class="hint">Amount is calculated from remaining logs — edit individual debts instead.</div>`
+    : calcField("editAmount", log.amount);
+
+  openSheet(`
+    <h2>${L.title}</h2>
+    <div class="sub">Changes are saved immediately and the balance is recalculated.</div>
+
+    <div class="field">
+      <label>${L.amtLabel}</label>
+      ${amtField}
+    </div>
+
+    <div class="field">
+      <label>${L.descLabel}</label>
+      <input type="text" id="editDesc" value="${esc(log.desc || '')}"
+        placeholder="${esc(L.descHint)}" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label>Date</label>
+      <input type="date" id="editDate" value="${log.date}" max="${today()}">
+    </div>
+
+    <div class="field">
+      <label>Evidence photo</label>
+      <label class="upload" id="uploadBox">
+        <input type="file" id="photoInput" accept="image/*">
+        <span class="pico">📷</span>
+        <span id="uploadText">${uploadLabel}</span>
+        ${existingPhoto}
+      </label>
+      ${log.photo
+        ? `<button class="btn btn-ghost" id="removePhotoBtn" style="margin-top:8px;width:100%;font-size:13px;padding:10px">🗑 Remove photo</button>`
+        : ""}
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" data-action="close-sheet">Cancel</button>
+      <button class="btn btn-primary" data-action="submit-edit-log"
+        data-person="${personId}" data-log="${logId}">Save changes</button>
+    </div>`);
+
+  // Wire the optional remove-photo button (rendered inside the sheet)
+  setTimeout(() => {
+    const rmBtn = document.getElementById("removePhotoBtn");
+    if(rmBtn) rmBtn.addEventListener("click", () => {
+      pendingPhoto = null;
+      rmBtn.style.display = "none";
+      document.getElementById("photoPreview").style.display = "none";
+      document.getElementById("uploadText").textContent = "Tap to add a photo";
+    });
+  }, 80);
+}
+
+function submitEditLog(personId, logId){
+  const p = findPerson(personId); if(!p) return;
+  const log = p.logs.find(l => l.id === logId); if(!log) return;
+
+  const amtInput = document.getElementById("editAmount");
+  const desc  = document.getElementById("editDesc").value.trim();
+  const date  = document.getElementById("editDate").value || log.date;
+
+  // For "returned" logs the amount is derived, not user-editable
+  if(log.type !== "returned"){
+    const amount = parseFloat(amtInput.value);
+    if(!(amount > 0)){ toast("Enter a valid amount", "bad"); return; }
+    log.amount = Math.round(amount * 100) / 100;
+  }
+
+  log.desc  = desc;
+  log.date  = date;
+  log.photo = pendingPhoto;   // null means "removed"
+
+  saveState(); render();
+
+  // Refresh whichever view is currently showing history
+  if(document.getElementById("sheetOverlay").classList.contains("show")){
+    renderHistoryModal(personId);
+  }
+  toast("Entry updated", "good");
+}
+
+/* ============================================================
+   REMOVE PERSON
+   ============================================================ */
+async function removePerson(id){
+  const p = findPerson(id); if(!p) return;
+  const ok = await confirmDialog({
+    icon:"⚠️", title:`Remove ${p.name}?`,
+    message:"This deletes the person and their entire history. This cannot be undone.",
+    confirmText:"Remove"
+  });
+  if(!ok) return;
+  state.people = state.people.filter(x => x.id !== id);
+  saveState(); render();
+  toast("Person removed", "good");
+}
+
+/* ============================================================
+   SETTINGS ACTIONS
+   ============================================================ */
+function exportData(){
+  const blob = new Blob([JSON.stringify(state, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `owed-backup-${today()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast("Backup downloaded", "good");
+}
+
+function importData(){
+  document.getElementById("importFile").click();
+}
+
+function handleImportFile(file){
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try{
+      const data = JSON.parse(reader.result);
+      if(!data || !Array.isArray(data.people)) throw new Error("bad shape");
+      const ok = await confirmDialog({
+        icon:"📥", title:"Import this backup?",
+        message:`Found ${data.people.length} people. This replaces all current data.`,
+        confirmText:"Import", danger:false
+      });
+      if(!ok) return;
+      data.settings = data.settings || { sort:"az", histOrder:"new" };
+      state = data;
+      saveState(); render();
+      toast("Data imported", "good");
+    }catch(e){
+      console.error(e);
+      toast("Invalid backup file", "bad");
+    }
+  };
+  reader.readAsText(file);
+}
+
+async function clearAll(){
+  const ok = await confirmDialog({
+    icon:"🗑️", title:"Clear all data?",
+    message:"Every person, debt, payment and photo will be permanently deleted.",
+    confirmText:"Delete everything"
+  });
+  if(!ok) return;
+  state = { people:[], settings:{ sort:"az", histOrder:"new" } };
+  saveState(); render();
+  toast("All data cleared", "good");
+}
+
+/* ============================================================
+   PHOTO VIEWER
+   ============================================================ */
+function viewPhoto(src){
+  document.getElementById("photoViewerImg").src = src;
+  document.getElementById("photoViewer").classList.add("show");
+}
+function closePhoto(){
+  document.getElementById("photoViewer").classList.remove("show");
+}
+
+/* ============================================================
+   TOAST
+   ============================================================ */
+let toastTimer;
+function toast(msg, kind=""){
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.className = "toast show " + kind;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+/* small rounding helper */
+const round2 = n => Math.round(Number(n)*100)/100;
+
+/* ============================================================
+   EVENT WIRING (delegation) — keeps markup clean & escape-safe
+   ============================================================ */
+
+// Bottom nav
+document.querySelectorAll(".nav-btn").forEach(btn =>
+  btn.addEventListener("click", () => go(btn.dataset.nav)));
+
+// Global click handling via data-action
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-action]");
+  if(!t) return;
+  const id = t.dataset.id;
+  switch(t.dataset.action){
+    case "add-person":   openAddPerson(); break;
+    case "submit-person":submitPerson(); break;
+    case "add-debt":     openDebtForm(id); break;
+    case "submit-debt":  submitDebt(id); break;
+    case "record-pay":   openPaymentForm(id); break;
+    case "submit-pay":   submitPayment(id); break;
+    case "returned":     everythingReturned(id); break;
+    case "view-hist":    openHistory(id); break;
+    case "remove-person":removePerson(id); break;
+    case "delete-log":   deleteLog(t.dataset.person, t.dataset.log); break;
+    case "edit-log":     openEditLog(t.dataset.person, t.dataset.log); break;
+    case "submit-edit-log": submitEditLog(t.dataset.person, t.dataset.log); break;
+    case "view-photo":   viewPhoto(t.getAttribute("src")); break;
+    case "close-sheet":  closeSheet(); break;
+    case "export":       exportData(); break;
+    case "import":       importData(); break;
+    case "clear":        clearAll(); break;
+    case "toggle-hist-order":
+      state.settings.histOrder = state.settings.histOrder === "new" ? "old" : "new";
+      saveState(); renderHistory(); break;
+    case "toggle-hist-order-modal":
+      state.settings.histOrder = state.settings.histOrder === "new" ? "old" : "new";
+      saveState(); renderHistory(); renderHistoryModal(id); break;
+  }
+});
+
+// Close sheet when tapping the dimmed backdrop
+document.getElementById("sheetOverlay").addEventListener("click", (e) => {
+  if(e.target.id === "sheetOverlay") closeSheet();
+});
+
+// Photo viewer close (button or backdrop)
+document.getElementById("photoViewer").addEventListener("click", (e) => {
+  if(e.target.id === "photoViewer" || e.target.closest("[data-close-photo]")) closePhoto();
+});
+
+// Search + sort (delegated input/change because they re-render)
+document.addEventListener("input", (e) => {
+  if(e.target.id === "searchInput"){
+    searchTerm = e.target.value;
+    renderPeople();
+    // keep focus + caret after re-render
+    const inp = document.getElementById("searchInput");
+    if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  }
+});
+document.addEventListener("change", (e) => {
+  if(e.target.id === "sortSelect"){
+    state.settings.sort = e.target.value;
+    saveState(); renderPeople();
+  }
+  if(e.target.id === "importFile"){
+    handleImportFile(e.target.files[0]);
+    e.target.value = "";
+  }
+  // photo upload inside any open form
+  if(e.target.id === "photoInput"){
+    const file = e.target.files[0];
+    if(!file) return;
+    document.getElementById("uploadText").textContent = "Compressing…";
+    readAndCompress(file).then(b64 => {
+      pendingPhoto = b64;
+      const prev = document.getElementById("photoPreview");
+      prev.src = b64; prev.style.display = "block";
+      document.getElementById("uploadText").textContent = "Photo added · tap to change";
+    }).catch(() => {
+      toast("Couldn't read that image", "bad");
+      document.getElementById("uploadText").textContent = "Tap to add a photo";
+    });
+  }
+});
+
+// Escape key closes overlays
+document.addEventListener("keydown", (e) => {
+  if(e.key === "Escape"){
+    closePhoto();
+    if(document.getElementById("sheetOverlay").classList.contains("show")) closeSheet();
+  }
+});
+
+/* ============================================================
+   INIT
+   ============================================================ */
+render();
+go("home");
+</script>
+</body>
+</html>
