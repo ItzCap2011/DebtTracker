@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#0A0A0A">
-<title>Owed — Debt Tracker</title>
+<title>Owed — Debt & Expense Tracker</title>
 <style>
 /* ============================================================
    DESIGN TOKENS
@@ -557,6 +557,19 @@ select{
 @media (prefers-reduced-motion:reduce){
   *{animation:none !important;transition:none !important;}
 }
+/* Tracker controls */
+.mode-switch{display:flex;gap:8px;margin-top:16px;}
+.mode-switch button{flex:1;padding:10px;font-size:14px;}
+.mode-switch button[aria-pressed="true"]{background:#fff;color:#000;}
+.currency-filter{display:flex;align-items:center;gap:12px;margin-top:12px;font-size:14px;}
+.currency-filter .select-wrap{min-width:0;}
+.currency-filter select{padding-top:9px;padding-bottom:9px;}
+.amt-input input{padding-left:62px !important;}
+.balance-amount{font-size:clamp(26px,8vw,44px);overflow-wrap:anywhere;}
+.person-amt{font-size:18px;overflow-wrap:anywhere;}
+.person-head{flex-wrap:wrap;}
+.person-meta{min-width:140px;}
+.lb-amount{overflow-wrap:anywhere;max-width:50%;}
 </style>
 </head>
 <body>
@@ -568,8 +581,16 @@ select{
       <div class="logo">$</div>
       <div>
         <h1>Owed</h1>
-        <div class="sub">Track who owes you money</div>
+        <div class="sub" id="trackerSubtitle">Track who owes you money</div>
       </div>
+    </div>
+    <div class="mode-switch" role="group" aria-label="Tracker mode">
+      <button class="btn btn-soft" data-action="switch-mode" data-mode="debt" aria-pressed="true">Debt tracking</button>
+      <button class="btn btn-soft" data-action="switch-mode" data-mode="expenses" aria-pressed="false">Expenses tracking</button>
+    </div>
+    <div class="currency-filter">
+      <label for="summaryCurrency">Summary currency</label>
+      <div class="select-wrap"><select id="summaryCurrency"></select></div>
     </div>
   </header>
 
@@ -626,20 +647,45 @@ let state = loadState();
 let currentView = "home";
 
 /* People sort + history order are remembered in state.settings */
+function normalizeState(data){
+  data.people = Array.isArray(data.people) ? data.people : [];
+  data.expenses = Array.isArray(data.expenses) ? data.expenses : [];
+  data.settings = {sort:"az", histOrder:"new", mode:"debt", currency:"MYR", ...data.settings};
+  if(!["debt", "expenses"].includes(data.settings.mode)) data.settings.mode = "debt";
+  if(!/^[A-Z]{3}$/.test(data.settings.currency)) data.settings.currency = "MYR";
+  for(const p of [...data.people, ...data.expenses]){
+    if(typeof p.name !== "string" || !Array.isArray(p.logs)) throw new Error("Invalid record");
+    for(const log of p.logs){
+      if(!["debt","payment","returned"].includes(log.type) || !Number.isFinite(Number(log.amount)) || Number(log.amount)<0) throw new Error("Invalid entry");
+      log.currency = /^[A-Z]{3}$/.test(log.currency || "") ? log.currency : "MYR";
+    }
+  }
+  return data;
+}
 function loadState(){
   try{
     const raw = localStorage.getItem(STORE_KEY);
-    if(raw){
-      const parsed = JSON.parse(raw);
-      // ensure required shape
-      parsed.people = Array.isArray(parsed.people) ? parsed.people : [];
-      parsed.settings = parsed.settings || {};
-      parsed.settings.sort = parsed.settings.sort || "az";
-      parsed.settings.histOrder = parsed.settings.histOrder || "new";
-      return parsed;
-    }
+    if(raw) return normalizeState(JSON.parse(raw));
   }catch(e){ console.warn("Failed to load state", e); }
-  return { people:[], settings:{ sort:"az", histOrder:"new" } };
+  return normalizeState({});
+}
+function isExpenses(){ return state.settings.mode === "expenses"; }
+function records(){ return isExpenses() ? state.expenses : state.people; }
+function switchMode(mode){
+  if(!["debt", "expenses"].includes(mode)) return;
+  closeSheet();
+  state.settings.mode = mode;
+  searchTerm = "";
+  saveState(); render();
+}
+const CURRENCIES = ["MYR","SGD","USD","EUR","GBP","AUD","CAD","CNY","HKD","INR","IDR","JPY","KRW","PHP","THB","TWD","VND","AED","SAR","CHF","NZD"];
+function currencyOptions(selected){
+  return [...new Set([...CURRENCIES, selected, ...records().flatMap(p => p.logs.map(l => l.currency || "MYR"))])]
+    .map(c => `<option value="${esc(c)}" ${c===selected?"selected":""}>${esc(c)}${c==="MYR"?" · Ringgit":""}</option>`).join("");
+}
+function formCurrency(){ return document.getElementById("entryCurrency")?.value || state.settings.currency; }
+function currencyField(selected = state.settings.currency, disabled = false){
+  return `<div class="field"><label for="entryCurrency">Currency</label><div class="select-wrap"><select id="entryCurrency" ${disabled?"disabled":""}>${currencyOptions(selected)}</select></div></div>`;
 }
 
 function saveState(){
@@ -658,9 +704,9 @@ function saveState(){
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 
 /* Format a number as Malaysian Ringgit: RM 1,250.50 */
-function fmtRM(n){
+function fmtRM(n, currency = state.settings.currency){
   const v = Math.max(0, Number(n) || 0);
-  return "RM " + v.toLocaleString("en-MY", {minimumFractionDigits:2, maximumFractionDigits:2});
+  return (currency === "MYR" ? "RM" : currency) + " " + v.toLocaleString("en-MY", {minimumFractionDigits:2, maximumFractionDigits:2});
 }
 
 /* Pretty date for display, from a YYYY-MM-DD string */
@@ -693,7 +739,7 @@ function colorFor(name){
   return palette[h % palette.length];
 }
 
-const findPerson = id => state.people.find(p => p.id === id);
+const findPerson = id => records().find(p => p.id === id);
 
 /* ----------------------------------------------------------
    BALANCE MATH — debt is ALWAYS derived from the logs, so
@@ -708,10 +754,11 @@ function sortedLogsAsc(person){
     (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || (a.created - b.created));
 }
 
-function balanceOf(person){
+function balanceOf(person, currency = state.settings.currency){
   let bal = 0;
   for(const log of sortedLogsAsc(person)){
-    if(log.type === "debt")          bal += Number(log.amount);
+    if((log.currency || "MYR") !== currency) continue;
+    if(log.type === "debt")          bal = round2(bal + Number(log.amount));
     else if(log.type === "payment")  bal = Math.max(0, bal - Number(log.amount));
     else if(log.type === "returned") bal = 0;
   }
@@ -723,15 +770,25 @@ function balanceOf(person){
    at that point in time (so it stays correct after deletions). */
 function displayLogs(person, order){
   const asc = sortedLogsAsc(person);
-  let running = 0;
+  const balances = {};
   const annotated = asc.map(log => {
+    const currency = log.currency || "MYR";
+    let running = balances[currency] || 0;
     let shown = Number(log.amount);
     if(log.type === "debt") running += Number(log.amount);
     else if(log.type === "payment") running = Math.max(0, running - Number(log.amount));
     else if(log.type === "returned"){ shown = running; running = 0; }
-    return {...log, shownAmount: shown};
+    balances[currency] = round2(running);
+    return {...log, currency, shownAmount: round2(shown)};
   });
   return order === "old" ? annotated : annotated.reverse();
+}
+
+function currenciesOf(p){ return [...new Set(p.logs.map(l => l.currency || "MYR"))]; }
+function hasBalance(p){ return currenciesOf(p).some(c => balanceOf(p,c) > 0); }
+function balanceText(p){
+  const currencies = currenciesOf(p).filter(c => balanceOf(p,c)>0);
+  return (currencies.length ? currencies : [state.settings.currency]).map(c => fmtRM(balanceOf(p,c),c)).join(" · ");
 }
 
 /* ============================================================
@@ -767,6 +824,10 @@ function readAndCompress(file){
    RENDERING — each view rebuilds its own section
    ============================================================ */
 function render(){
+  document.getElementById("trackerSubtitle").textContent = isExpenses() ? "Track expenses and payments" : "Track who owes you money";
+  document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === state.settings.mode)));
+  document.getElementById("summaryCurrency").innerHTML = currencyOptions(state.settings.currency);
+  document.querySelector('[data-nav="people"]').innerHTML = `<span class="ico">${isExpenses()?"🗂️":"👥"}</span>${isExpenses()?"Categories":"People"}`;
   renderHome();
   renderPeople();
   renderHistory();
@@ -776,30 +837,30 @@ function render(){
 /* ---------- HOME ---------- */
 function renderHome(){
   const el = document.getElementById("view-home");
-  const total = state.people.reduce((s,p) => s + balanceOf(p), 0);
+  const total = records().reduce((s,p) => s + balanceOf(p), 0);
 
   // Balance hero
   const isZero = total <= 0.0001;
   let html = `
     <div class="balance-card ${isZero ? "zero":""}">
-      <div class="balance-label">Total Money Owed To Me</div>
+      <div class="balance-label">${isExpenses()?"Outstanding Expenses":"Total Money Owed To Me"} · ${state.settings.currency}</div>
       <div class="balance-amount">${fmtRM(total)}</div>
       <div class="balance-meta">
         <span class="dot"></span>
-        ${isZero ? "All money returned 🎉" : `${countOwing()} ${countOwing()===1?"person owes":"people owe"} you`}
+        ${isZero ? (isExpenses()?`No unpaid expenses in ${state.settings.currency} ✓`:`No money owed in ${state.settings.currency} ✓`) : (isExpenses()?`${countOwing()} unpaid ${countOwing()===1?"category":"categories"}`:`${countOwing()} ${countOwing()===1?"person owes":"people owe"} you`)}
       </div>
     </div>`;
 
   // Leaderboard
-  html += `<div class="section-title">🏆 Top 3 — Owes You Most</div>`;
-  const ranked = state.people
+  html += `<div class="section-title">${isExpenses()?"Top 3 — Outstanding Expenses":"🏆 Top 3 — Owes You Most"} · ${state.settings.currency}</div>`;
+  const ranked = records()
     .map(p => ({p, bal:balanceOf(p)}))
     .filter(x => x.bal > 0)
     .sort((a,b) => b.bal - a.bal)
     .slice(0,3);
 
   if(ranked.length === 0){
-    html += emptyState("😌","Nobody owes you","Once someone owes you money, your top debtors show up here.");
+    html += emptyState("😌",isExpenses()?"No outstanding expenses":"Nobody owes you",`No outstanding balances in ${state.settings.currency}. Other currencies have separate summaries.`);
   }else{
     const medals = ["🥇","🥈","🥉"];
     html += `<div class="leaderboard">`;
@@ -820,7 +881,7 @@ function renderHome(){
 }
 
 function countOwing(){
-  return state.people.filter(p => balanceOf(p) > 0).length;
+  return records().filter(p => balanceOf(p) > 0).length;
 }
 
 /* ---------- PEOPLE ---------- */
@@ -831,26 +892,26 @@ function renderPeople(){
   const sort = state.settings.sort;
 
   let html = `
-    <button class="btn btn-primary btn-block fab-add" data-action="add-person">＋ Add Person</button>
+    <button class="btn btn-primary btn-block fab-add" data-action="add-person">＋ ${isExpenses()?"Add Category":"Add Person"}</button>
     <div class="toolbar">
       <div class="search">
         <span>🔍</span>
-        <input type="text" id="searchInput" placeholder="Search people by name" value="${esc(searchTerm)}">
+        <input type="text" id="searchInput" placeholder="${isExpenses()?"Search categories":"Search people by name"}" value="${esc(searchTerm)}">
       </div>
       <div class="row">
         <div class="select-wrap">
           <select id="sortSelect">
             <option value="az"    ${sort==="az"?"selected":""}>Alphabetical (A–Z)</option>
-            <option value="most"  ${sort==="most"?"selected":""}>Most money owed</option>
-            <option value="free"  ${sort==="free"?"selected":""}>Debt free first</option>
-            <option value="owes"  ${sort==="owes"?"selected":""}>Still owing first</option>
+            <option value="most"  ${sort==="most"?"selected":""}>${isExpenses()?"Highest outstanding expenses":"Most money owed"} (${state.settings.currency})</option>
+            <option value="free"  ${sort==="free"?"selected":""}>${isExpenses()?"Paid first":"Debt free first"}</option>
+            <option value="owes"  ${sort==="owes"?"selected":""}>${isExpenses()?"Unpaid first":"Still owing first"}</option>
           </select>
         </div>
       </div>
     </div>`;
 
   // filter + sort
-  let list = state.people.map(p => ({p, bal:balanceOf(p)}));
+  let list = records().map(p => ({p, bal:balanceOf(p)}));
   if(searchTerm.trim()){
     const q = searchTerm.trim().toLowerCase();
     list = list.filter(x => x.p.name.toLowerCase().includes(q));
@@ -858,20 +919,20 @@ function renderPeople(){
   list.sort((a,b) => {
     switch(sort){
       case "most": return b.bal - a.bal || a.p.name.localeCompare(b.p.name);
-      case "free": return (a.bal>0) - (b.bal>0) || a.p.name.localeCompare(b.p.name);
-      case "owes": return (b.bal>0) - (a.bal>0) || b.bal - a.bal || a.p.name.localeCompare(b.p.name);
+      case "free": return Number(hasBalance(a.p)) - Number(hasBalance(b.p)) || a.p.name.localeCompare(b.p.name);
+      case "owes": return Number(hasBalance(b.p)) - Number(hasBalance(a.p)) || b.bal - a.bal || a.p.name.localeCompare(b.p.name);
       default:     return a.p.name.localeCompare(b.p.name);
     }
   });
 
-  if(state.people.length === 0){
-    html += emptyState("👋","No people yet","Tap “Add Person” to start tracking who owes you.");
+  if(records().length === 0){
+    html += emptyState("👋",isExpenses()?"No categories yet":"No people yet",isExpenses()?"Tap “Add Category” for food, transport, bills, or other expenses.":"Tap “Add Person” to start tracking who owes you.");
   }else if(list.length === 0){
     html += emptyState("🔍","No matches","No one matches that search. Try a different name.");
   }else{
     html += `<div class="person-list">`;
     list.forEach(({p,bal}) => {
-      const owes = bal > 0;
+      const owes = hasBalance(p);
       const initial = esc(p.name.trim().charAt(0).toUpperCase() || "?");
       html += `
         <div class="person">
@@ -879,15 +940,15 @@ function renderPeople(){
             <div class="avatar" style="background:${colorFor(p.name)}">${initial}</div>
             <div class="person-meta">
               <div class="person-name">${esc(p.name)}</div>
-              <div class="person-amt ${owes?"owes":"free"}">${fmtRM(bal)}</div>
+              <div class="person-amt ${owes?"owes":"free"}">${esc(balanceText(p))}</div>
             </div>
-            <div class="badge ${owes?"owes":"free"}">${owes?"● Owes Money":"✓ Debt Free"}</div>
+            <div class="badge ${owes?"owes":"free"}">${owes?(isExpenses()?"● Unpaid":"● Owes Money"):(isExpenses()?"✓ Paid":"✓ Debt Free")}</div>
             <button class="person-del" data-action="remove-person" data-id="${p.id}" title="Remove">🗑️</button>
           </div>
           <div class="person-actions">
-            <button class="btn btn-soft"   data-action="add-debt"   data-id="${p.id}">➕ Add Debt</button>
+            <button class="btn btn-soft"   data-action="add-debt"   data-id="${p.id}">➕ ${isExpenses()?"Add Expense":"Add Debt"}</button>
             <button class="btn btn-soft"   data-action="record-pay" data-id="${p.id}">💵 Record Payment</button>
-            <button class="btn btn-green wide"  data-action="returned"   data-id="${p.id}">✓ Everything Returned</button>
+            <button class="btn btn-green wide"  data-action="returned"   data-id="${p.id}">✓ ${isExpenses()?"Everything Paid":"Everything Returned"}</button>
             <button class="btn btn-ghost wide"  data-action="view-hist"  data-id="${p.id}">🧾 View History</button>
           </div>
         </div>`;
@@ -904,7 +965,7 @@ function renderHistory(){
 
   // gather all logs with their owner & derived display amount
   let all = [];
-  state.people.forEach(p => {
+  records().forEach(p => {
     displayLogs(p, "old").forEach(log => all.push({...log, personName:p.name, personId:p.id}));
   });
   all.sort((a,b) =>
@@ -921,7 +982,7 @@ function renderHistory(){
     </div>`;
 
   if(all.length === 0){
-    html += emptyState("🗒️","No history yet","Debts, payments and returns will appear here as a timeline.");
+    html += emptyState("🗒️","No history yet",isExpenses()?"Expenses and payments will appear here as a timeline.":"Debts, payments and returns will appear here as a timeline.");
   }else{
     html += all.map(log => logCard(log, true)).join("");
   }
@@ -931,9 +992,9 @@ function renderHistory(){
 /* Build a single log card. showPerson=true on the global feed. */
 function logCard(log, showPerson){
   const meta = {
-    debt:     {label:"Debt Added",    icon:"➕", sign:"+"},
+    debt:     {label:isExpenses()?"Expense Added":"Debt Added",    icon:"➕", sign:"+"},
     payment:  {label:"Payment Made",  icon:"💵", sign:"−"},
-    returned: {label:"Fully Returned",icon:"✓",  sign:""}
+    returned: {label:isExpenses()?"Fully Paid":"Fully Returned",icon:"✓",  sign:""}
   }[log.type];
   return `
     <div class="log">
@@ -944,7 +1005,7 @@ function logCard(log, showPerson){
             <div class="log-type">${meta.label}</div>
             ${showPerson ? `<div class="log-person">${esc(log.personName)}</div>` : ""}
           </div>
-          <div class="log-amt ${log.type}">${meta.sign}${fmtRM(log.shownAmount)}</div>
+          <div class="log-amt ${log.type}">${meta.sign}${fmtRM(log.shownAmount, log.currency)}</div>
         </div>
         ${log.desc ? `<div class="log-desc">${esc(log.desc)}</div>` : ""}
         <div class="log-foot">
@@ -960,12 +1021,12 @@ function logCard(log, showPerson){
 /* ---------- SETTINGS ---------- */
 function renderSettings(){
   const el = document.getElementById("view-settings");
-  const totalLogs = state.people.reduce((s,p) => s + p.logs.length, 0);
+  const totalLogs = records().reduce((s,p) => s + p.logs.length, 0);
   el.innerHTML = `
     <div class="section-title">⚙️ Settings</div>
     <div class="stat-strip">
-      <div class="stat"><div class="n">${state.people.length}</div><div class="l">People</div></div>
-      <div class="stat"><div class="n">${countOwing()}</div><div class="l">Owing</div></div>
+      <div class="stat"><div class="n">${records().length}</div><div class="l">${isExpenses()?"Categories":"People"}</div></div>
+      <div class="stat"><div class="n">${countOwing()}</div><div class="l">${isExpenses()?"Unpaid":"Owing"} (${state.settings.currency})</div></div>
       <div class="stat"><div class="n">${totalLogs}</div><div class="l">Logs</div></div>
     </div>
     <div class="settings-card">
@@ -1017,6 +1078,7 @@ function openSheet(html){
   document.getElementById("sheet").innerHTML =
     `<div class="sheet-grip"></div>` + html;
   document.getElementById("sheetOverlay").classList.add("show");
+  document.querySelectorAll("[data-currency-prefix]").forEach(el => el.textContent = formCurrency());
 }
 function closeSheet(){
   document.getElementById("sheetOverlay").classList.remove("show");
@@ -1071,18 +1133,19 @@ function uploadField(){
 
 /* Returns the HTML string for an amount field + embedded calc */
 function calcField(inputId, currentValue = ""){
-  const val = currentValue ? `value="${currentValue}"` : "";
+  const val = `value="${Number(currentValue || 0).toFixed(2)}"`;
   return `
     <div class="calc-wrap">
       <!-- RM text input (the "real" form value) -->
       <div class="amt-input" style="position:relative;">
-        <span>RM</span>
-        <input type="number" id="${inputId}" inputmode="decimal"
-          min="0.01" step="0.01" placeholder="0.00" ${val}
+        <span data-currency-prefix>${formCurrency()}</span>
+        <input type="text" id="${inputId}" inputmode="numeric" data-money autocomplete="off" aria-label="Amount"
+          placeholder="0.00" ${val}
           style="padding-right:52px">
         <button type="button" class="calc-toggle" id="calcToggleBtn" title="Open calculator">⌗</button>
       </div>
 
+      <div class="hint">Type digits: 9 = 0.09 · 900 = 9.00. Calculator uses normal decimals.</div>
       <!-- Collapsible calculator panel -->
       <div class="calc-panel" id="calcPanel">
 
@@ -1097,7 +1160,7 @@ function calcField(inputId, currentValue = ""){
           <div class="calc-items" id="calcItemsList"></div>
           <div class="calc-items-total">
             <span>Items total</span>
-            <span id="calcItemsTotal">RM 0.00</span>
+            <span id="calcItemsTotal">${fmtRM(0, formCurrency())}</span>
           </div>
         </div>
 
@@ -1177,7 +1240,7 @@ const CalcState = (() => {
       reEl.textContent = "Error";
       reEl.className = "calc-result err";
     } else {
-      reEl.textContent = fmtRM(val);
+      reEl.textContent = fmtRM(val, formCurrency());
       reEl.className = "calc-result has-val";
     }
   }
@@ -1193,10 +1256,10 @@ const CalcState = (() => {
     list.innerHTML = items.map((it, idx) => `
       <div class="calc-item">
         <span class="calc-item-label">${esc(it.label || "Item "+(idx+1))}</span>
-        <span class="calc-item-amt">${fmtRM(it.amount)}</span>
+        <span class="calc-item-amt">${fmtRM(it.amount, formCurrency())}</span>
         <button type="button" class="calc-item-del" data-item-del="${idx}">✕</button>
       </div>`).join("");
-    total.textContent = fmtRM(Math.round(sum*100)/100);
+    total.textContent = fmtRM(Math.round(sum*100)/100, formCurrency());
   }
 
   function handleButton(key){
@@ -1249,7 +1312,7 @@ const CalcState = (() => {
           inp.dispatchEvent(new Event("input"));  // in case anything listens
         }
         closeCalc();
-        toast(`RM ${final.toFixed(2)} applied`, "good");
+        toast(`${fmtRM(final, formCurrency())} applied`, "good");
         break;
       }
 
@@ -1303,7 +1366,7 @@ const CalcState = (() => {
     refreshItems();
   }
 
-  return { toggleCalc, handleButton, deleteItem, closeCalc };
+  return { toggleCalc, handleButton, deleteItem, closeCalc, refreshDisplay, refreshItems };
 })();
 
 /* ── Wire calculator click events (delegated) ──────────── */
@@ -1319,7 +1382,7 @@ document.addEventListener("click", e => {
     e.preventDefault();
     /* Find which amount input this toggle belongs to — walk siblings */
     const wrap = e.target.closest(".calc-wrap");
-    const inp  = wrap && wrap.querySelector("input[type=number]");
+    const inp  = wrap && wrap.querySelector("[data-money]");
     if(inp) CalcState.toggleCalc(inp.id);
     return;
   }
@@ -1334,15 +1397,15 @@ document.addEventListener("click", e => {
    ============================================================ */
 function openAddPerson(){
   openSheet(`
-    <h2>Add Person</h2>
-    <div class="sub">Who do you want to start tracking?</div>
+    <h2>${isExpenses()?"Add Category":"Add Person"}</h2>
+    <div class="sub">${isExpenses()?"Group your expenses by category or merchant.":"Who do you want to start tracking?"}</div>
     <div class="field">
       <label>Name</label>
-      <input type="text" id="personName" placeholder="e.g. Aiman" autocomplete="off">
+      <input type="text" id="personName" placeholder="${isExpenses()?"e.g. Food, transport, rent":"e.g. Aiman"}" autocomplete="off">
     </div>
     <div class="sheet-actions">
       <button class="btn btn-ghost" data-action="close-sheet">Cancel</button>
-      <button class="btn btn-primary" data-action="submit-person">Add Person</button>
+      <button class="btn btn-primary" data-action="submit-person">${isExpenses()?"Add Category":"Add Person"}</button>
     </div>`);
   setTimeout(() => document.getElementById("personName")?.focus(), 200);
 }
@@ -1350,18 +1413,20 @@ function openAddPerson(){
 function submitPerson(){
   const name = document.getElementById("personName").value.trim();
   if(!name){ toast("Enter a name first", "bad"); return; }
-  state.people.push({ id:uid(), name, logs:[] });
+  records().push({ id:uid(), name, logs:[] });
   saveState(); render(); closeSheet();
-  toast("Person added", "good");
+  toast(isExpenses()?"Category added":"Person added", "good");
 }
 
 function openDebtForm(id){
   const p = findPerson(id); if(!p) return;
+  pendingPhoto = null;
   openSheet(`
-    <h2>Add Debt</h2>
-    <div class="sub">${esc(p.name)} borrows from you</div>
+    <h2>${isExpenses()?"Add Expense":"Add Debt"}</h2>
+    <div class="sub">${isExpenses()?`Expense for ${esc(p.name)}`:`${esc(p.name)} borrows from you`}</div>
+    ${currencyField()}
     <div class="field">
-      <label>Amount (RM)</label>
+      <label>Amount</label>
       ${calcField("debtAmount")}
     </div>
     <div class="field">
@@ -1375,7 +1440,7 @@ function openDebtForm(id){
     ${uploadField()}
     <div class="sheet-actions">
       <button class="btn btn-ghost" data-action="close-sheet">Cancel</button>
-      <button class="btn btn-red" data-action="submit-debt" data-id="${id}">Add Debt</button>
+      <button class="btn btn-red" data-action="submit-debt" data-id="${id}">${isExpenses()?"Add Expense":"Add Debt"}</button>
     </div>`);
 }
 
@@ -1385,21 +1450,24 @@ function submitDebt(id){
   const reason = document.getElementById("debtReason").value.trim();
   const date = document.getElementById("debtDate").value || today();
   if(!(amount > 0)){ toast("Enter a valid amount", "bad"); return; }
-  p.logs.push({ id:uid(), type:"debt", amount:round2(amount), desc:reason, date, photo:pendingPhoto, created:Date.now() });
+  p.logs.push({ id:uid(), type:"debt", currency:formCurrency(), amount:round2(amount), desc:reason, date, photo:pendingPhoto, created:Date.now() });
+  const currency = formCurrency();
   saveState(); render(); closeSheet();
-  toast(`Added ${fmtRM(amount)} debt`, "good");
+  toast(`Added ${fmtRM(amount, currency)} ${isExpenses()?"expense":"debt"}`, "good");
 }
 
 function openPaymentForm(id){
   const p = findPerson(id); if(!p) return;
+  pendingPhoto = null;
   const bal = balanceOf(p);
   openSheet(`
     <h2>Record Payment</h2>
-    <div class="sub">${esc(p.name)} currently owes ${fmtRM(bal)}</div>
+    <div class="sub">${esc(p.name)} · ${esc(balanceText(p))} outstanding</div>
+    ${currencyField(currenciesOf(p).find(c => balanceOf(p,c)>0) || state.settings.currency)}
     <div class="field">
-      <label>Amount paid back (RM)</label>
+      <label>Payment amount</label>
       ${calcField("payAmount")}
-      <div class="hint" style="margin-top:8px">Paying more than owed simply clears the debt to RM 0.00.</div>
+      <div class="hint" style="margin-top:8px">Payment reduces only the selected currency’s balance, down to 0.00.</div>
     </div>
     <div class="field">
       <label>Date</label>
@@ -1422,24 +1490,25 @@ function submitPayment(id){
   const note = document.getElementById("payNote").value.trim();
   const date = document.getElementById("payDate").value || today();
   if(!(amount > 0)){ toast("Enter a valid amount", "bad"); return; }
-  p.logs.push({ id:uid(), type:"payment", amount:round2(amount), desc:note, date, photo:pendingPhoto, created:Date.now() });
+  p.logs.push({ id:uid(), type:"payment", currency:formCurrency(), amount:round2(amount), desc:note, date, photo:pendingPhoto, created:Date.now() });
+  const currency = formCurrency();
   saveState(); render(); closeSheet();
-  toast(`Recorded ${fmtRM(amount)} payment`, "good");
+  toast(`Recorded ${fmtRM(amount, currency)} payment`, "good");
 }
 
 async function everythingReturned(id){
   const p = findPerson(id); if(!p) return;
-  const bal = balanceOf(p);
-  if(bal <= 0){ toast(`${p.name} is already debt free`, "good"); return; }
+  const balances = currenciesOf(p).map(currency => ({currency, amount:balanceOf(p,currency)})).filter(b => b.amount>0);
+  if(!balances.length){ toast(isExpenses()?"Already paid":"Already debt free", "good"); return; }
   const ok = await confirmDialog({
-    icon:"✅", title:"Mark everything returned?",
-    message:`This clears ${p.name}'s ${fmtRM(bal)} debt to RM 0.00 and logs it in history.`,
-    confirmText:"Clear debt", danger:false
+    icon:"✅", title:isExpenses()?"Mark everything paid?":"Mark everything returned?",
+    message:`Clear all outstanding balances for ${p.name}: ${balanceText(p)}. Each currency is logged separately.`,
+    confirmText:isExpenses()?"Mark paid":"Clear debt", danger:false
   });
   if(!ok) return;
-  p.logs.push({ id:uid(), type:"returned", amount:bal, desc:"All debts cleared", date:today(), photo:null, created:Date.now() });
+  for(const b of balances) p.logs.push({ id:uid(), type:"returned", ...b, desc:isExpenses()?"All expenses paid":"All debts cleared", date:today(), photo:null, created:Date.now() });
   saveState(); render();
-  toast(`${p.name} is now debt free 🎉`, "good");
+  toast(isExpenses()?"All expenses paid ✓":`${p.name} is now debt free 🎉`, "good");
 }
 
 /* ---------- per-person history modal ---------- */
@@ -1454,7 +1523,7 @@ function renderHistoryModal(id){
 
   let body = `
     <h2>${esc(p.name)}</h2>
-    <div class="sub">${bal>0 ? `Owes you ${fmtRM(bal)}` : "Debt free ✓"} · ${p.logs.length} ${p.logs.length===1?"entry":"entries"}</div>
+    <div class="sub">${hasBalance(p) ? `${esc(balanceText(p))} outstanding` : (isExpenses()?"Paid ✓":"Debt free ✓")} · ${p.logs.length} ${p.logs.length===1?"entry":"entries"}</div>
     <div class="hist-controls">
       <span style="font-size:13px;color:var(--muted);font-weight:600">History</span>
       <button class="btn btn-soft" style="padding:9px 14px;font-size:13px" data-action="toggle-hist-order-modal" data-id="${id}">
@@ -1463,7 +1532,7 @@ function renderHistoryModal(id){
     </div>`;
 
   if(logs.length === 0){
-    body += emptyState("🗒️","No history yet","Add a debt or record a payment to see it logged here.");
+    body += emptyState("🗒️","No history yet",isExpenses()?"Add an expense or record a payment to see it logged here.":"Add a debt or record a payment to see it logged here.");
   }else{
     body += logs.map(log => logCard({...log, personId:id}, false)).join("");
   }
@@ -1502,9 +1571,9 @@ function openEditLog(personId, logId){
 
   // Labels per type
   const labels = {
-    debt:     { title:"Edit Debt",     amtLabel:"Amount (RM)",       descLabel:"Reason / description", descHint:"e.g. Lunch, movie tickets" },
-    payment:  { title:"Edit Payment",  amtLabel:"Amount paid back (RM)", descLabel:"Note (optional)",  descHint:"e.g. Paid via DuitNow" },
-    returned: { title:"Edit Return",   amtLabel:"Amount cleared (RM)",   descLabel:"Note (optional)",  descHint:"" }
+    debt:     { title:isExpenses()?"Edit Expense":"Edit Debt", amtLabel:"Amount",       descLabel:"Reason / description", descHint:"e.g. Lunch, movie tickets" },
+    payment:  { title:"Edit Payment",  amtLabel:"Payment amount", descLabel:"Note (optional)",  descHint:"e.g. Paid via DuitNow" },
+    returned: { title:isExpenses()?"Edit Settlement":"Edit Return", amtLabel:"Amount cleared",   descLabel:"Note (optional)",  descHint:"" }
   };
   const L = labels[log.type];
 
@@ -1518,17 +1587,18 @@ function openEditLog(personId, logId){
   const uploadLabel = log.photo ? "Photo saved · tap to change" : "Tap to add a photo";
 
   const amtField = log.type === "returned"
-    ? `<div class="amt-input"><span>RM</span>
+    ? `<div class="amt-input"><span data-currency-prefix>${log.currency}</span>
          <input type="number" id="editAmount" inputmode="decimal" min="0.01" step="0.01"
-           value="${log.amount}" placeholder="0.00" readonly style="opacity:.5;cursor:not-allowed;padding-right:14px">
+           value="${displayLogs(p,"old").find(l=>l.id===log.id).shownAmount.toFixed(2)}" placeholder="0.00" readonly style="opacity:.5;cursor:not-allowed;padding-right:14px">
        </div>
-       <div class="hint">Amount is calculated from remaining logs — edit individual debts instead.</div>`
+       <div class="hint">Amount is calculated from remaining logs — edit individual entries instead.</div>`
     : calcField("editAmount", log.amount);
 
   openSheet(`
     <h2>${L.title}</h2>
-    <div class="sub">Changes are saved immediately and the balance is recalculated.</div>
+    <div class="sub">Save your changes to recalculate the balance.</div>
 
+    ${currencyField(log.currency, log.type === "returned")}
     <div class="field">
       <label>${L.amtLabel}</label>
       ${amtField}
@@ -1589,6 +1659,7 @@ function submitEditLog(personId, logId){
     const amount = parseFloat(amtInput.value);
     if(!(amount > 0)){ toast("Enter a valid amount", "bad"); return; }
     log.amount = Math.round(amount * 100) / 100;
+    log.currency = formCurrency();
   }
 
   log.desc  = desc;
@@ -1611,13 +1682,13 @@ async function removePerson(id){
   const p = findPerson(id); if(!p) return;
   const ok = await confirmDialog({
     icon:"⚠️", title:`Remove ${p.name}?`,
-    message:"This deletes the person and their entire history. This cannot be undone.",
+    message:`This deletes the ${isExpenses()?"category":"person"} and their entire history. This cannot be undone.`,
     confirmText:"Remove"
   });
   if(!ok) return;
-  state.people = state.people.filter(x => x.id !== id);
+  state[isExpenses() ? "expenses" : "people"] = records().filter(x => x.id !== id);
   saveState(); render();
-  toast("Person removed", "good");
+  toast(isExpenses()?"Category removed":"Person removed", "good");
 }
 
 /* ============================================================
@@ -1643,11 +1714,11 @@ function handleImportFile(file){
   const reader = new FileReader();
   reader.onload = async () => {
     try{
-      const data = JSON.parse(reader.result);
+      const data = normalizeState(JSON.parse(reader.result));
       if(!data || !Array.isArray(data.people)) throw new Error("bad shape");
       const ok = await confirmDialog({
         icon:"📥", title:"Import this backup?",
-        message:`Found ${data.people.length} people. This replaces all current data.`,
+        message:`Found ${data.people.length} people and ${data.expenses.length} expense categories. This replaces both trackers.`,
         confirmText:"Import", danger:false
       });
       if(!ok) return;
@@ -1666,11 +1737,11 @@ function handleImportFile(file){
 async function clearAll(){
   const ok = await confirmDialog({
     icon:"🗑️", title:"Clear all data?",
-    message:"Every person, debt, payment and photo will be permanently deleted.",
+    message:"Both trackers, including every person, expense category, entry and photo, will be permanently deleted.",
     confirmText:"Delete everything"
   });
   if(!ok) return;
-  state = { people:[], settings:{ sort:"az", histOrder:"new" } };
+  state = normalizeState({});
   saveState(); render();
   toast("All data cleared", "good");
 }
@@ -1715,6 +1786,7 @@ document.addEventListener("click", (e) => {
   if(!t) return;
   const id = t.dataset.id;
   switch(t.dataset.action){
+    case "switch-mode": switchMode(t.dataset.mode); break;
     case "add-person":   openAddPerson(); break;
     case "submit-person":submitPerson(); break;
     case "add-debt":     openDebtForm(id); break;
@@ -1762,6 +1834,14 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if(e.target.id === "summaryCurrency"){
+    state.settings.currency = e.target.value;
+    saveState(); render();
+  }
+  if(e.target.id === "entryCurrency"){
+    document.querySelectorAll("[data-currency-prefix]").forEach(el => el.textContent = formCurrency());
+    CalcState.refreshDisplay(); CalcState.refreshItems();
+  }
   if(e.target.id === "sortSelect"){
     state.settings.sort = e.target.value;
     saveState(); renderPeople();
@@ -1785,6 +1865,34 @@ document.addEventListener("change", (e) => {
       document.getElementById("uploadText").textContent = "Tap to add a photo";
     });
   }
+});
+
+// Fixed two-decimal amount entry. Native editing retains selection, paste and undo.
+document.addEventListener("input", e => {
+  const input = e.target;
+  if(!input.matches?.("[data-money]")) return;
+  const raw = input.value;
+  const digitsBefore = raw.slice(0, input.selectionStart ?? raw.length).replace(/\D/g, "").length;
+  const digits = raw.replace(/\D/g, "");
+  const cents = Number(digits || 0);
+  if(!Number.isSafeInteger(cents) || cents > 999999999999){
+    input.value = input.dataset.lastAmount || "0.00";
+    toast("Amount is too large", "bad");
+    return;
+  }
+  const formatted = (cents / 100).toFixed(2);
+  input.value = formatted;
+  input.dataset.lastAmount = formatted;
+  const digitsAfter = digits.length - digitsBefore;
+  let cursor = formatted.length;
+  for(let remaining = digitsAfter; cursor > 0 && remaining > 0;){
+    cursor--;
+    if(/\d/.test(formatted[cursor])) remaining--;
+  }
+  input.setSelectionRange(cursor, cursor);
+});
+document.addEventListener("focusin", e => {
+  if(e.target.matches?.("[data-money]") && Number(e.target.value) === 0) e.target.select();
 });
 
 // Escape key closes overlays
